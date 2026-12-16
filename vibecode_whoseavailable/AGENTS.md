@@ -11,6 +11,8 @@ Use the repository guidelines in the parent directory. These app-specific detail
 
 ## Storage and privacy
 
+- Run `node scripts/slack-test.js` locally for the optional signed slash command. Check the room summary with and without display-name consent. Keep channel selection manual in workspace-linked rooms.
+
 - Availability stays in memory. Disconnect removes a card unless the person opts into `keep-visible` until expiry. Keep reconnect keys out of public responses, storage and logs.
 - SQLite in `db.js` stores prompts and responses. Audio is stored on disk. Preserve the database and uploads under `STORAGE_DIR` across releases. Only add persistence with opt-in and disclosure.
 - Room links grant no authentication. Keep contacts scoped to the correct room, escape user input, and cap values. See [README](README.md) and [project review](PROJECT_REVIEW.md).

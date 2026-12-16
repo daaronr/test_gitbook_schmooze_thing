@@ -17,6 +17,7 @@ const http = require('http');
 const multer = require('multer');
 const { Server } = require('socket.io');
 const db = require('./db');
+const { slackCommand } = require('./slack');
 
 // Load availability types configuration
 const availabilityConfig = require('./config/availability-types.json');
@@ -54,6 +55,10 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
 
 const STORAGE_DIR = process.env.STORAGE_DIR || null;
+// Optional non-secret routing hint. Never include credentials in this file.
+const slackRoomFile = STORAGE_DIR && path.join(STORAGE_DIR, 'slack-room.json');
+const slackRoom = slackRoomFile && fs.existsSync(slackRoomFile)
+  ? JSON.parse(fs.readFileSync(slackRoomFile, 'utf8')) : null;
 const UPLOAD_DIR = STORAGE_DIR ? path.join(STORAGE_DIR, 'uploads') : path.join(__dirname, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -82,6 +87,12 @@ app.use('/uploads', express.static(UPLOAD_DIR, {
 }));
 app.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() }));
 app.get('/api/config/availability-types', (_req, res) => res.json(availabilityConfig));
+app.get('/api/config/slack', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const match = slackRoom && typeof req.query.room === 'string' && req.query.room === slackRoom.room &&
+    /^T[A-Z0-9]{6,}$/.test(slackRoom.team);
+  res.json(match ? { team: slackRoom.team, label: String(slackRoom.label || 'Slack').slice(0, 60) } : {});
+});
 
 const upload = multer({
   dest: UPLOAD_DIR,
@@ -92,6 +103,34 @@ const upload = multer({
 // --- In-memory store (availability only — ephemeral by design) ---
 // rooms: { [room]: { users: Map<socketId, User> } }
 const rooms = new Map();
+
+// Use an allowlist, never a copy of the socket roster. Reading a missing room
+// must not create a room or fall back to the public demo.
+function roomSummary(roomName) {
+  const now = Date.now();
+  const cards = [...(rooms.get(roomName)?.users.values() || [])]
+    .filter(user => user.availableUntil > now)
+    .map(user => ({
+      ...(user.shareName === true ? { displayName: user.name } : {}),
+      modes: user.kinds,
+      suggestedMinutes: user.callLength,
+      expiresAt: new Date(user.availableUntil).toISOString()
+    }))
+    .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+  return { asOf: new Date(now).toISOString(), count: cards.length, cards };
+}
+
+app.get('/api/availability', (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+  const room = req.query.room;
+  if (typeof room !== 'string' || !room.trim() || room !== normalizeRoom(room)) {
+    return res.status(400).json({ error: 'Use one exact room name (1–32 characters).' });
+  }
+  res.json(roomSummary(room));
+});
+
+app.post('/api/slack/command', express.raw({ type: 'application/x-www-form-urlencoded', limit: '16kb' }),
+  slackCommand(roomSummary));
 
 function getRoom(name='main') {
   if (!rooms.has(name)) rooms.set(name, { users: new Map() });
@@ -229,6 +268,7 @@ io.on('connection', (socket) => {
 
     u.resumeKey = typeof payload.resumeKey === 'string' && /^[a-f0-9]{32}$/.test(payload.resumeKey)
       ? payload.resumeKey : null;
+    u.shareName = payload.shareName === true;
     u.availableUntil = now + minutes * 60 * 1000;
     u.updatedAt = now;
     emitRoster(roomName);
@@ -239,6 +279,7 @@ io.on('connection', (socket) => {
     const room = getRoom(roomName);
     if (!room.users.has(socket.id)) return;
     const u = room.users.get(socket.id);
+    if (typeof payload.shareName === 'boolean') u.shareName = payload.shareName;
     if (payload.kinds) u.kinds = validateKinds(payload.kinds);
     if (typeof payload.tags === 'string') u.tags = String(payload.tags).slice(0,80);
     if (typeof payload.location === 'string') u.location = String(payload.location).slice(0,160);

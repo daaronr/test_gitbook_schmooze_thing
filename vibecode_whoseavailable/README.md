@@ -16,6 +16,20 @@ Use it for informal team office hours, research collaborations, project check-in
 
 For example, pin one link for informal team office hours, another for a research collaboration, and another for friends. Use separate rooms for groups who should see different contact details. The app remembers your display name across rooms and keeps saved contacts separate. The first time you use this version, re-enter the contacts you want in each room.
 
+## Share in Slack
+
+Use **Invite via Slack** to invite colleagues. For an offer with an end time, post a card and choose **Tell my group → Slack**. Choose **Copy for Slack**, open Slack, pick a channel or DM, paste and review. The draft omits contacts, notes and Slack destinations. Anyone who follows the link can see the board, including the contacts on live cards. The app never posts a message on your behalf.
+
+For a workspace-linked room, open your Slack profile, select **More → Copy member ID**, then paste the ID as your contact. Slack’s app can use that ID to open a DM. A [Slack profile link](https://slack.com/help/articles/360003827751-Create-a-link-to-a-members-profile-) also works. Use a profile link if your audience includes people without the Slack app.
+
+## Ask an AI assistant
+
+Open **Ask Dot or another AI assistant** in your room. Choose a live check, a short chat or a Slack draft. Copy the request into a browser-capable assistant. The request includes a link to the full board. Use only rooms you are comfortable sharing with your assistant.
+
+For custom integrations, `GET /api/availability?room=example` returns a single snapshot of active posts. On the hosted app, [try the public demo summary](https://api.unjournal.org/available/api/availability?room=main). The response contains a UTC timestamp, a count and cards with modes, suggested minutes, UTC expiry and optionally a display name. Names are unverified data. No contacts, notes, audio, workspace IDs or reconnect keys are returned by this endpoint. A zero count means no current cards for that exact room. A network failure leaves availability unknown.
+
+In browsers exposing WebMCP, the page also offers `get_room_availability` with no arguments, scoped to the current room. No agent account or additional service is required. These lookups are read-only. They cannot publish a card or contact anyone.
+
 ## On your phone
 
 Open the room in Safari on iPhone or iPad and choose Share → Add to Home Screen. In Chrome on Android, use Install app or Add to Home screen. You can also use the in-page installation guide. The home-screen shortcut opens that room.
@@ -26,13 +40,14 @@ The board needs a connection. By default a disconnect removes your card. If you 
 
 | Where your group works | How to use the board |
 | --- | --- |
-| Slack, Teams, or Discord | Pin the invitation in a channel. Add a meeting or direct contact link to your reach settings. |
+| Slack | Copy a Slack draft and open a workspace or channel. Colleagues who follow the invitation see Slack suggested first. |
+| Teams or Discord | Pin the invitation in a channel. Add a meeting or direct contact link to your reach settings. |
 | WhatsApp, Signal, Telegram, or SMS | Choose WhatsApp or copy the message into your existing group. Add your contact link to your card. |
 | Email | Paste the invitation into the ongoing thread. An email address can also be a reach option. |
 | Notion, a shared document, or a project page | Add the room as a regular link beside your other collaboration links. |
 | Zoom, Meet, or Teams calls | Use a meeting link you already have. The meeting’s own access rules still apply. |
 
-These are shared links and app handoffs. There are no channel bots, automatic notifications, calendar sync, or automatic meeting creation. Opening a contact link does not confirm a call connected. The existing “mark busy” action lets a room participant remove someone from the roster after connecting.
+Automatic notifications, calendar sync and meeting creation are off. Opening a contact link does not confirm a call connected. A participant can mark another person busy after connecting.
 
 ## Privacy and storage
 
@@ -71,6 +86,14 @@ node scripts/smoke-test.js http://localhost:3127
 ```
 
 The check requires Node 22 or newer. It uses disposable rooms and includes a full minute of real expiry time. It creates no saved topics or recordings.
+
+## Optional Slack setup for hosts
+
+To associate a workspace with a room, place a JSON file named `slack-room.json` in the external `STORAGE_DIR` and restart the server. Use the form `{"room":"example","team":"TEXAMPLE1","label":"Example team"}`. The app returns the team ID and label to anyone with that room name. Never put secrets there. This opens the workspace and lets the sender choose the destination every time. Other rooms have an optional device-local destination.
+
+For a separate [Slack slash command](https://docs.slack.dev/interactivity/implementing-slash-commands/), the [app manifest](deploy/slack-manifest.json) requests only the commands scope. Adapt its URL to the deployment before creating the app. Set `SLACK_SIGNING_SECRET` in private service configuration, and set `SLACK_TEAM_ID`, `SLACK_ROOM` and `AVAILABLE_URL` (HTTPS base including trailing slash). Optionally limit the command to `SLACK_CHANNEL_ID`. The route stays disabled without these required settings. After installation, `/whosfree` replies only to the requester with the count, next expiry if any, and room link. Everyone able to invoke the command can obtain that link.
+
+Run `node scripts/slack-test.js` for simulated Slack requests with an ephemeral test secret. The [signature checks](https://docs.slack.dev/authentication/verifying-requests-from-slack/) run on the original request bytes. The script never contacts Slack.
 
 ## Hosting
 

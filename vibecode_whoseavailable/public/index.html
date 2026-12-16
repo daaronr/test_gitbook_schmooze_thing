@@ -62,14 +62,15 @@
           <button class="secondary-btn" id="cancelRoomBtn" type="button">Cancel</button>
         </div>
       </form>
-      <div class="room-actions">
+      <div class="room-actions invites">
         <button id="inviteMessageBtn" class="primary-btn">Invite via WhatsApp</button>
+        <button id="inviteSlack" class="secondary-btn">Invite via Slack</button>
         <button id="shareRoomBtn" class="secondary-btn">Copy link</button>
         <button id="nativeShareBtn" class="secondary-btn hidden">Share…</button>
       </div>
       <details>
         <summary>Who can see this?</summary>
-        <p class="small">Rooms have no sign-in or access controls. Anyone who knows the room name can join; anyone with access can change shared prompts. Use this for casual coordination, and keep confidential work in your team’s existing tools.</p>
+        <p class="small">Anyone with the room name can see your card and contacts, even outside Slack. The agent summary includes chat types and timing. Names are optional there. Keep confidential work in your team’s existing tools.</p>
       </details>
     </section>
     <p id="connectionStatus" class="connection-status" role="status">Connecting to the live board…</p>
@@ -89,7 +90,7 @@
       <!-- Contact methods -->
       <details class="setup-details" open>
         <summary title="Set direct links people can click from your card" data-tooltip="Add direct phone, WhatsApp, video, email, or custom links. The first usable link becomes the big card button.">One-click reach links</summary>
-        <p class="setup-hint">Add at least one direct way people can reach you. Phone, SMS/iMessage, FaceTime, WhatsApp, Zoom, Meet, Teams, Signal, Telegram, email, scheduling, and safe app links are supported. Everyone in this room can see the contact details you publish.</p>
+        <p class="setup-hint">Add a way to reach you. For Slack, paste your profile link or a link to your direct conversation. Everyone in this room can see the contact details you publish.</p>
         <div id="contactMethodsContainer"></div>
         <button id="addContactMethod" class="link-btn" title="Add another direct contact option" data-tooltip="Add another way people can reach you, such as WhatsApp, phone, email, Zoom, or Meet.">+ Add reach link</button>
         <label class="check-label">
@@ -118,15 +119,32 @@
 
     <dialog id="shareDialog" aria-labelledby="shareHeading">
       <h2 id="shareHeading">Invite your group</h2>
+      <div class="share-methods" role="group" aria-label="Share using">
+        <button class="secondary-btn" id="useWhatsApp">WhatsApp</button>
+        <button class="secondary-btn" id="useSlack">Slack</button>
+      </div>
       <p id="shareDraft"></p>
       <label id="keepLabel" class="check-label hidden">
         <input type="checkbox" id="keepCard"> Keep my card visible until time runs out, even if I leave. Only this tab can stop it early for me.
       </label>
-      <p class="small" id="shareHint"></p>
+      <div id="slackOptions" class="hidden">
+        <p id="workspaceHint" class="hidden"></p>
+        <div id="slackCustom">
+        <label for="slackTarget">Slack channel or workspace link (optional)</label>
+        <input id="slackTarget" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="Paste a Slack channel link">
+        <p class="small" id="targetHint"></p>
+        <label class="check-label"><input type="checkbox" id="saveSlack"> Remember this destination for this room on this device</label>
+        </div>
+      </div>
+      <p class="small" id="shareHint" role="status"></p>
       <a id="openWhatsApp" class="primary-btn status-btn full-width" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
       <div class="room-actions">
         <button id="copyDraft" class="secondary-btn">Copy message</button>
         <button id="closeShare" class="secondary-btn">Close</button>
+      </div>
+      <div id="slackLaunch" class="hidden">
+        <a id="openSlack" class="secondary-btn status-btn full-width" target="_blank" rel="noopener noreferrer">Open Slack</a>
+        <a id="slackApp" class="link-btn hidden">Use the Slack app</a>
       </div>
     </dialog>
 
@@ -153,6 +171,7 @@
       <div id="quickTaps" class="quick-taps">
         <!-- Rendered by JS from config -->
       </div>
+      <label class="check-label agent-opt"><input type="checkbox" id="shareName"> Include my display name in the agent summary for this window</label>
 
       <details class="setup-details"><summary id="timingSummary">Adjust timing and call format</summary>
       <div class="audience-row" aria-label="Call format">
@@ -269,6 +288,25 @@
       </div>
     </details>
 
+    <details class="panel guide-panel" id="agentHelp">
+      <summary class="guide-summary">Ask Dot or another AI assistant</summary>
+      <div class="guide-copy">
+        <p>Paste a request into an assistant with web access. The summary includes chat types, end times and optional names. The request also gives your assistant a link to the full board, where contacts are visible.</p>
+        <label for="agentTask">What should your assistant do?</label>
+        <select id="agentTask">
+          <option value="check">Who’s free now?</option>
+          <option value="slack">Draft a Slack invitation</option>
+          <option value="chat">Find time for a quick chat</option>
+        </select>
+        <p id="agentPrompt"></p>
+        <div class="room-actions">
+          <button id="copyAgent" class="primary-btn">Copy request</button>
+          <a id="agentData" target="_blank" rel="noopener noreferrer">View live JSON</a>
+        </div>
+        <p class="small" id="agentHint" role="status"></p>
+      </div>
+    </details>
+
     <details class="panel guide-panel" id="phoneHelp">
       <summary class="guide-summary">Keep this room on your phone</summary>
       <div class="guide-copy">
@@ -283,7 +321,7 @@
     <details class="panel guide-panel">
       <summary class="guide-summary" title="Open the quick usage guide" data-tooltip="A short in-page summary. You can use the app without opening the full manual.">How this works</summary>
       <div class="guide-copy">
-        <p>Choose <strong>New room</strong> once per group. Use <strong>Invite via WhatsApp</strong> to draft a message and pin the room link in your chat. You decide when to send it.</p>
+        <p>Choose <strong>New room</strong> once per group. Invite people via WhatsApp or Slack. For Slack, copy the message, open the channel, paste and review it before sending.</p>
         <p>Open a card to reach someone directly. Mark them busy only after you connect.</p>
         <p>To post your own card, choose a chat type. You can set how long you’re visible separately from how long you’d like to talk.</p>
         <p><strong>Tell my group</strong> adds an end time to the invitation. Your number and topic stay out of the draft. Anyone with the room name can see your card.</p>

@@ -48,7 +48,7 @@
     { "id": "teams", "label": "Teams", "icon": "👥", "placeholder": "https://teams.microsoft.com/...", "urlTemplate": "{value}" },
     { "id": "signal", "label": "Signal", "icon": "🔒", "placeholder": "https://signal.me/#p/+15551234567", "urlTemplate": "{value}" },
     { "id": "telegram", "label": "Telegram", "icon": "✈️", "placeholder": "https://t.me/username", "urlTemplate": "{value}" },
-    { "id": "slack", "label": "Slack DM", "icon": "💼", "placeholder": "@username or channel", "urlTemplate": null },
+    { "id": "slack", "label": "Slack profile or DM", "icon": "💼", "placeholder": "https://your-workspace.slack.com/team/U…", "urlTemplate": "{value}" },
     { "id": "email", "label": "Email", "icon": "📧", "placeholder": "you@example.com", "urlTemplate": "mailto:{value}" },
     { "id": "calendly", "label": "Calendly", "icon": "📅", "placeholder": "https://calendly.com/...", "urlTemplate": "{value}" },
     { "id": "custom", "label": "Custom link", "icon": "🔗", "placeholder": "https://...", "urlTemplate": "{value}" }

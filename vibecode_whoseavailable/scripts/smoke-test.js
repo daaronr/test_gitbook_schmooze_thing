@@ -42,6 +42,14 @@ async function client() {
   assert.equal((await (await fetch(`${base}/api/health`)).json()).ok, true);
   const [a, b, watcher] = await Promise.all([client(), client(), client()]);
   const room = `smoke-${Date.now()}`;
+  const summary = async (name=room) => {
+    const res = await fetch(`${base}/api/availability?room=${encodeURIComponent(name)}`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('cache-control'), /no-store/);
+    return res.json();
+  };
+  assert.equal((await fetch(`${base}/api/availability`)).status, 400);
+  assert.equal((await fetch(`${base}/api/availability?room=a&room=b`)).status, 400);
   a.send('join', { room, name: 'Smoke A' });
   b.send('join', { room, name: 'Smoke B' });
   watcher.send('join', { room });
@@ -50,9 +58,19 @@ async function client() {
   assert.equal(watcher.roster()[0].name, 'Smoke A', 'anonymous visitor sees live availability');
   assert.equal(watcher.roster()[0].contactMethods.length, 1);
   const originalExpiry = watcher.roster()[0].availableUntil;
+  const first = await summary();
+  assert.deepEqual(first.cards, [{ modes: [], suggestedMinutes: 15, expiresAt: new Date(originalExpiry).toISOString() }]);
+  assert.equal((await summary(room + '-b')).count, 0);
+  a.send('update-availability', { shareName: true, conversationNote: 'not in summary', kinds: ['quick-hello'] });
+  await until(() => watcher.roster()[0]?.kinds[0] === 'quick-hello');
+  assert.deepEqual((await summary()).cards, [
+    { displayName: 'Smoke A', modes: ['quick-hello'], suggestedMinutes: 15, expiresAt: new Date(originalExpiry).toISOString() }
+  ]);
+  a.send('update-availability', { shareName: false });
   a.send('extend', { minutes: 10 });
   await until(() => watcher.roster()[0]?.availableUntil === originalExpiry + 600000);
   assert.equal(watcher.roster()[0].availableUntil, originalExpiry + 600000);
+  assert.equal((await summary()).cards[0].displayName, undefined);
   a.send('join', { room: `${room}-b`, name: 'Smoke A' });
   await until(() => !watcher.roster().length && a.events.filter(([event]) => event === 'responses').length >= 2);
   assert.equal(watcher.roster().length, 0, 'switch removes old roster entry');
@@ -77,6 +95,7 @@ async function client() {
   b.disconnect();
   await until(() => watcher.events.length > count);
   assert.equal(watcher.roster().length, 1, 'opted-in card survives disconnect');
+  assert.equal(JSON.stringify(await summary()).includes(key), false);
   const resumed = await client();
   resumed.send('join', { room, resumeKey: key });
   await until(() => resumed.roster().length === 1);
@@ -103,5 +122,6 @@ async function client() {
   await until(() => !watcher.roster().length, 82000);
   assert.ok(Date.now() >= expiresAt - 2000, 'card survived until the deadline');
   assert.equal(watcher.roster().length, 0, 'expiry sweeper removes expired card');
+  assert.equal((await summary()).count, 0);
   console.log('PASS: expiry');
 })().catch(err => { console.error(err); process.exitCode = 1; }).finally(() => clients.forEach(ws => ws.close()));

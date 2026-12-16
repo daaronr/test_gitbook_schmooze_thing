@@ -1,0 +1,19 @@
+{
+  "display_information": {
+    "name": "Who’s Available",
+    "description": "Check your group’s live availability board privately."
+  },
+  "features": {
+    "bot_user": { "display_name": "Who’s Available", "always_online": false },
+    "slash_commands": [
+      {
+        "command": "/whosfree",
+        "url": "https://api.unjournal.org/available/api/slack/command",
+        "description": "See how many cards are live and open the room",
+        "should_escape": true
+      }
+    ]
+  },
+  "oauth_config": { "scopes": { "bot": ["commands"] } },
+  "settings": { "org_deploy_enabled": false, "socket_mode_enabled": false }
+}

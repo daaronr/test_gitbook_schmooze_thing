@@ -1676,8 +1676,26 @@ footer a {
 #shareDraft { white-space: pre-line; padding: 14px; background: var(--accent-soft); border-radius: 8px; user-select: text; }
 #shareHint { color: var(--ink-soft); }
 #keepCard { flex: none; width: 20px; height: 20px; }
-#openWhatsApp { justify-content: center; margin-bottom: 10px; }
-#openWhatsApp:not([href]) { opacity: .55; pointer-events: none; }
+#openWhatsApp, #openSlack { justify-content: center; margin-bottom: 10px; }
+#shareDialog a:not([href]) { opacity: .55; pointer-events: none; }
+.share-methods { display: flex; margin-top: 14px; gap: 6px; }
+.share-methods button { flex: 1; }
+.share-methods button[aria-pressed="true"] { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent); }
+#shareDialog { max-height: 92dvh; overflow: auto; }
+#slackOptions .small, #shareHint { margin: 8px 0; line-height: 1.4; }
+#slackTarget[aria-invalid="true"] { border-color: var(--warn); }
+#agentPrompt { background: var(--surface-soft); padding: 12px; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+#workspaceHint { margin: 10px 0 0; font-weight: 600; }
+#slackLaunch { text-align: center; margin-top: 8px; }
+#slackLaunch #openSlack { margin-bottom: 0; }
+#slackApp { display: inline-flex; align-items: center; }
+#shareDialog[data-method="slack"] #copyDraft { background: var(--accent-strong); color: var(--surface); }
+#shareDialog .check-label input, .agent-opt input { flex-shrink: 0; }
+#agentHint:empty { display: none; }
+.agent-opt { margin-top: 14px; }
+.invites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.invites > button { white-space: normal; padding-inline: 6px; min-height: 44px; }
+.invites > button:nth-last-child(2):has(+ .hidden) { grid-column: 1 / -1; }
 #shareDialog .room-actions button { flex: 1; }
 #statusBanner { scroll-margin: 100px 0 20px; }
 #shareNowBtn { background: var(--surface); color: var(--ink); }
