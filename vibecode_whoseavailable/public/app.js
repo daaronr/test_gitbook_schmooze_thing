@@ -4,6 +4,16 @@ const BASE_PATH = getBasePath();
 const STATE_KEY = 'whos_available_state';
 const PROFILE_KEY = 'whos_available_profile';
 const socket = io({ path: `${BASE_PATH}/socket.io` });
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  $('#installAppBtn')?.classList.remove('hidden');
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  $('#installAppBtn')?.classList.add('hidden');
+});
 
 let topics = [];
 let responses = [];
@@ -16,14 +26,26 @@ let recordedBlob = null;
 let playlistAudio = null;
 let availabilityConfig = { categories: [], contactMethods: [], maxSelections: 6 };
 let userContactMethods = [];
+let activeRoom = 'main';
+const contactsKey = room => STATE_KEY + ':contacts:' + room;
+function loadRoomContacts(room) {
+  activeRoom = room;
+  userContactMethods = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(contactsKey(room)) || '[]');
+    if (Array.isArray(saved)) userContactMethods = saved.slice(0, 5);
+  } catch { /* A damaged local preference should not prevent opening a room. */ }
+}
+
 let selectedKinds = new Set();
 let selectedAudience = 'one-to-one';
 let selectedCallLength = 15;
 let availabilityUpdateTimer = null;
 let myAvailableUntil = null;
+let resumeKey = null;
 let isCreatingTopic = false;
 // Per-person "did it connect?" prompts, keyed by socket id. Held outside the
-// card markup so they survive the 1s roster re-render.
+// card markup so they survive roster updates.
 const pendingConfirmations = new Map();
 
 // === IDENTITY & STATE ===
@@ -56,15 +78,17 @@ function saveLocal() {
   const saveContacts = $('#saveContactMethods') ? $('#saveContactMethods').checked : true;
   const data = {
     name: getName(),
-    room: getRoom(),
+    room: activeRoom,
     darkMode: document.body.classList.contains('dark-mode'),
     saveContacts,
-    contactMethods: saveContacts ? userContactMethods.filter(m => m.type && m.value) : [],
     selectedMinutes: getSelectedMinutes(),
     selectedAudience,
     selectedCallLength,
     conversationNote: getConversationNote(),
   };
+  const contacts = userContactMethods.filter(m => m.type && m.value);
+  if (saveContacts && contacts.length) localStorage.setItem(contactsKey(activeRoom), JSON.stringify(contacts));
+  else localStorage.removeItem(contactsKey(activeRoom));
   localStorage.setItem(STATE_KEY, JSON.stringify(data));
 }
 
@@ -80,9 +104,8 @@ function loadLocal() {
     if ($('#saveContactMethods')) {
       $('#saveContactMethods').checked = data.saveContacts !== false;
     }
-    if (Array.isArray(data.contactMethods) && data.contactMethods.length > 0) {
-      userContactMethods = data.contactMethods;
-    }
+    // Older versions saved one list across rooms. Never guess where to reuse it.
+    loadRoomContacts(getRoom());
     if (data.selectedMinutes) {
       setDuration(data.selectedMinutes);
     }
@@ -101,7 +124,13 @@ function loadLocal() {
 function fromQS() {
   const url = new URL(window.location.href);
   const r = url.searchParams.get('r');
-  if (r) $('#room').value = r;
+  if (r) {
+    $('#room').value = r;
+    if (getRoom() !== activeRoom) {
+      $('#conversationNote').value = '';
+      loadRoomContacts(getRoom());
+    }
+  }
 }
 
 // === CONFIG ===
@@ -113,6 +142,8 @@ async function loadAvailabilityConfig() {
     renderQuickTaps();
     renderContactMethodsUI();
   } catch (err) {
+    $('#quickTaps').innerHTML = '<button class="secondary-btn">Retry loading chat options</button>';
+    $('#quickTaps button').onclick = loadAvailabilityConfig;
     console.error('Could not load config:', err);
   }
 }
@@ -128,10 +159,9 @@ function renderQuickTaps() {
 
   container.innerHTML = allTypes.map(t => `
     <button class="quick-tap" data-kind="${esc(t.id)}" data-duration="${t.duration}" ${tooltipAttr(getKindTooltip(t.id, t.label, t.duration))}>
-      <span class="quick-tap-icon">${esc(getKindMark(t.id, t.label))}</span>
       <div>
         <div class="quick-tap-label">${esc(t.label)}</div>
-        <div class="quick-tap-sub">Suggest ${formatMinutesLabel(t.duration)}</div>
+        <div class="quick-tap-sub">${formatMinutesLabel(t.duration)}</div>
       </div>
     </button>
   `).join('');
@@ -143,6 +173,7 @@ function renderQuickTaps() {
 }
 
 function onQuickTap(btn) {
+  if (!socket.connected) return toast('Wait for the board to reconnect.');
   const kindId = btn.dataset.kind;
 
   // Toggle selection
@@ -157,7 +188,13 @@ function onQuickTap(btn) {
 
   // If anything is selected, go available immediately
   if (selectedKinds.size > 0) {
-    ensureReadyThen(() => goAvailable());
+    updateRoomLabel();
+    ensureReadyThen(() => {
+      if (myAvailableUntil > Date.now()) {
+        scheduleAvailabilityUpdate();
+        showStatusBanner([...selectedKinds]);
+      } else goAvailable();
+    });
   } else {
     // Nothing selected = done
     markDone();
@@ -196,6 +233,7 @@ function ensureNameThen(callback) {
     const name = input.value.trim();
     if (!name) return;
     $('#name').value = name;
+    updateReachReadiness();
     saveLocal();
     overlay.remove();
     callback();
@@ -223,9 +261,9 @@ function ensureReachThen(callback) {
   const defaultType = getSuggestedReachType();
   overlay.innerHTML = `
     <div class="name-prompt-card reach-prompt-card">
-      <h2>Add your one-click reach link</h2>
-      <p>People will tap this from your card to start now.</p>
-      <label for="reachPromptType">Reach link type</label>
+      <h2>How can people reach you?</h2>
+      <p>Anyone in this room can see the number or link you share.</p>
+      <label for="reachPromptType">Contact method</label>
       <select id="reachPromptType" ${tooltipAttr('Choose the kind of direct link people should use to reach you.')}>
         ${getReachableContactConfigs().map(config => `
           <option value="${esc(config.id)}" ${config.id === defaultType ? 'selected' : ''}>${esc(config.label)}</option>
@@ -235,7 +273,7 @@ function ensureReachThen(callback) {
       <input type="text" id="reachPromptValue" placeholder="${esc(getContactPlaceholder(defaultType))}" autocomplete="on" ${tooltipAttr('Add the exact phone number, WhatsApp number, email, or meeting link people should click.')}>
       <div id="reachPromptPreview" class="reach-preview">Choose a type and enter a value to preview the one-click link.</div>
       <label class="check-label reach-save-label">
-        <input type="checkbox" id="reachPromptSave" checked> Save this reach link on this device
+        <input type="checkbox" id="reachPromptSave" checked> Remember this contact for this room on this device
       </label>
       <button class="primary-btn full-width" id="reachPromptBtn" ${tooltipAttr('Save this one-click reach option, then put your card on the board.')}>Save and publish availability</button>
       <button class="secondary-btn full-width name-cancel" id="reachPromptCancel" ${tooltipAttr('Do not publish availability right now.')}>Cancel</button>
@@ -249,7 +287,10 @@ function ensureReachThen(callback) {
   const cancelBtn = overlay.querySelector('#reachPromptCancel');
   const saveInput = overlay.querySelector('#reachPromptSave');
 
+  saveInput.checked = $('#saveContactMethods').checked;
+
   function syncPlaceholder() {
+    valueInput.inputMode = ['phone', 'sms', 'whatsapp'].includes(typeInput.value) ? 'tel' : 'text';
     valueInput.placeholder = getContactPlaceholder(typeInput.value);
     updateReachPromptPreview();
   }
@@ -261,7 +302,7 @@ function ensureReachThen(callback) {
     if (!preview) return;
     preview.innerHTML = href
       ? `Opens: <a href="${esc(href)}" target="_blank" rel="noopener">${esc(href)}</a>`
-      : 'Enter a usable phone number, app link, email address, or meeting URL.';
+      : typeInput.value === 'whatsapp' ? 'Include + and your country code, or paste your wa.me link.' : 'Enter a phone number, app link, email address, or meeting URL.';
   }
 
   function submit() {
@@ -294,7 +335,7 @@ function ensureReachThen(callback) {
   submitBtn.addEventListener('click', submit);
   cancelBtn.addEventListener('click', cancel);
   valueInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
-  updateReachPromptPreview();
+  syncPlaceholder();
   valueInput.focus();
 }
 
@@ -336,7 +377,11 @@ function getReachableContactConfigs() {
 }
 
 function hasUsableReachLink() {
-  return userContactMethods.some(method => {
+  return usableContacts().length > 0;
+}
+
+function usableContacts() {
+  return userContactMethods.filter(method => {
     const config = availabilityConfig.contactMethods.find(c => c.id === method.type);
     return config && method.value && buildContactHref(config, method.value);
   });
@@ -402,6 +447,7 @@ function rankContactMethodsForContext(selectedKindsInput, profile) {
   const wantsCall = kinds.has('phone-call') || kinds.has('drive-time-call') || kinds.has('drive-time');
 
   const priorities = [];
+  if (kinds.has('quick-hello') || wantsText) priorities.push('whatsapp');
   if (wantsVideo) {
     if (apple) priorities.push('facetime', 'meet', 'zoom', 'teams');
     else priorities.push('meet', 'zoom', 'teams', 'facetime');
@@ -437,7 +483,7 @@ function getAvailabilityPayload(kinds, minutes) {
     note: getConversationNote(),
     callLength: getSelectedCallLength(),
     conversationNote: getConversationNote(),
-    contactMethods: userContactMethods.filter(m => m.value),
+    contactMethods: usableContacts().slice(0, 5),
   };
 }
 
@@ -457,8 +503,10 @@ function getAudienceLabel(value=selectedAudience) {
 function joinRoom() {
   const name = getName();
   updateRoomLabel();
-  if (!name) return;
+  if (!socket.connected) return;
+  const key = resumeKey;
   socket.emit('join', {
+    resumeKey: key,
     name,
     room: getRoom(),
     kinds: [],
@@ -466,13 +514,25 @@ function joinRoom() {
     note: '',
     callLength: getSelectedCallLength(),
     conversationNote: '',
+  }, until => {
+    if (!key || key !== resumeKey) return;
+    if (until && until > Date.now()) {
+      myAvailableUntil = until;
+      showStatusBanner([...selectedKinds]);
+    } else {
+      hideStatusBanner();
+      clearSelections();
+      myAvailableUntil = null;
+    }
   });
 }
 
 async function goAvailable() {
+  if (!socket.connected) return toast('Reconnecting. Wait for the live board before sharing.');
   const name = getName();
   if (!name) return;
 
+  updateRoomLabel();
   const kinds = Array.from(selectedKinds);
   const minutes = getSelectedMinutes();
   const payload = getAvailabilityPayload(kinds, minutes);
@@ -481,15 +541,17 @@ async function goAvailable() {
     name, room: getRoom(), ...payload,
   });
 
-  socket.emit('set-available', payload);
+  socket.emit('set-available', { ...payload, resumeKey });
 
   myAvailableUntil = Date.now() + minutes * 60 * 1000;
   showStatusBanner(kinds, minutes);
+  $('#statusBanner').scrollIntoView({ block: 'nearest' });
   saveLocal();
   toast('You\'re available!');
 }
 
 function extendAvailability() {
+  if (!socket.connected) return toast('Reconnect before extending availability.');
   socket.emit('extend', { minutes: 10 });
   if (myAvailableUntil) {
     myAvailableUntil += 10 * 60 * 1000;
@@ -521,8 +583,10 @@ function scheduleAvailabilityUpdate() {
 }
 
 function startConversation(targetId, personName='') {
+  if (!socket.connected) return toast('Reconnect before marking someone busy.');
   if (!targetId) return;
   pendingConfirmations.delete(targetId);
+  renderRoster();
   socket.emit('start-conversation', { targetId });
   if (targetId === socket.id) {
     myAvailableUntil = null;
@@ -555,6 +619,8 @@ function showStatusBanner(kinds, minutes) {
 }
 
 function hideStatusBanner() {
+  resumeKey = null;
+  if ($('#shareDialog').dataset.live === 'true') $('#shareDialog').close();
   $('#statusBanner').classList.add('hidden');
 }
 
@@ -569,7 +635,7 @@ function updateStatusTimer() {
   }
   const timer = $('#statusTimer');
   if (timer) {
-    timer.textContent = `On board in ${getRoom()} for ${formatDuration(remaining)} · suggested length ${formatMinutesLabel(getSelectedCallLength())}`;
+    timer.textContent = `${formatDuration(remaining)} left · ${resumeKey ? 'Stays visible if you leave' : 'Keep this page connected'}`;
   }
 }
 
@@ -645,23 +711,22 @@ function updateReachReadiness() {
   const el = $('#reachReadiness');
   if (!el) return;
   const action = getPrimaryReachAction();
-  if (action) {
-    el.innerHTML = `
-      <div>
-        <strong>Reach link ready:</strong> ${esc(action.config.label)}
-        <span>People will get a one-click ${esc(getContactActionLabel(action.config).toLowerCase())} button on your card.</span>
-      </div>
-      <button type="button" class="secondary-btn small-action" data-open-reach-settings ${tooltipAttr('Change or test your one-click reach links before publishing.')}>Change</button>
-    `;
-  } else {
-    el.innerHTML = `
-      <div>
-        <strong>No one-click reach link yet.</strong>
-        <span>Add phone, SMS, FaceTime, WhatsApp, video, email, or an app link before you appear on the board.</span>
-      </div>
-      <button type="button" class="primary-btn small-action" data-open-reach-settings ${tooltipAttr('Add the direct link people will tap from your availability card.')}>Add reach link</button>
-    `;
+  el.classList.toggle('hidden', !action);
+  $('.tap-hint').textContent = action
+    ? 'Tap a choice to post. Pick more than one if you like.'
+    : 'Choose a chat below. We’ll ask how people can reach you before posting.';
+  if (!action) {
+    el.replaceChildren();
+    return;
   }
+  const values = usableContacts().slice(0, 5).map(m => esc(m.value)).join(' · ');
+  el.innerHTML = `
+    <div>
+      <strong>${esc(getName() || 'Your card')} · ${esc(action.config.label)}</strong>
+      <span>Posting shares ${values} with everyone here.</span>
+    </div>
+    <button type="button" class="secondary-btn small-action" data-open-reach-settings>Change</button>
+  `;
   el.querySelector('[data-open-reach-settings]')?.addEventListener('click', openReachSettings);
 }
 
@@ -696,7 +761,13 @@ function renderRoster() {
   const container = $('#list');
   if (!container) return;
 
-  // Keep an open "did it connect?" prompt alive even if the person's window
+  if (!socket.connected) {
+    countEl.textContent = '–';
+    container.innerHTML = '<div class="empty-state">Waiting for a live connection…</div>';
+    return;
+  }
+
+  // Keep an open "did it connect?"  prompt alive even if the person's window
   // ended right after you tapped, so the call you just placed can still be
   // resolved (or their contact copied) instead of vanishing under you.
   const shownIds = new Set(users.map(u => u.id));
@@ -706,8 +777,8 @@ function renderRoster() {
   if (users.length === 0 && orphans.length === 0) {
     container.innerHTML = `
       <div class="empty-state">
-        <strong>No one is available right now</strong>
-        <span>When someone opens a window, they will appear here.</span>
+        <strong>No one’s on the board yet</strong>
+        <span>Add yourself below, then tell your group.</span>
       </div>
     `;
     return;
@@ -792,7 +863,7 @@ function renderPersonCard(u, now=Date.now(), options={}) {
     ? `${primaryContactHtml}${secondaryContactsHtml}`
     : (options.preview
       ? '<div class="no-contact">Add a reach link to preview the button people will tap.</div>'
-      : '<div class="no-contact">No one-click reach link yet.</div>');
+      : '<div class="no-contact">First time here?</div>');
 
   const pending = options.preview ? null : pendingConfirmations.get(u.id);
   const confirmHtml = pending ? `
@@ -830,7 +901,7 @@ function renderPersonCard(u, now=Date.now(), options={}) {
           <button type="button" class="conversation-link" data-mark-busy="${esc(u.id)}" data-person-name="${esc(u.name)}" ${tooltipAttr(actionTitle)}${previewAttr}>${esc(actionLabel)}</button>
         </div>
       </div>
-      <div class="person-timer" ${tooltipAttr('How much longer this card stays visible on the board.')}>${esc(left)}</div>
+      <div class="person-timer" data-until="${u.availableUntil}" ${tooltipAttr('How much longer this card stays visible on the board.')}>${esc(left)}</div>
     </div>
   `;
 }
@@ -849,7 +920,7 @@ function previewMyCard() {
     note: getConversationNote(),
     callLength: getSelectedCallLength(),
     conversationNote: getConversationNote(),
-    contactMethods: userContactMethods.filter(m => m.value),
+    contactMethods: usableContacts().slice(0, 5),
     availableUntil: Date.now() + getSelectedMinutes() * 60 * 1000,
   };
   container.innerHTML = renderPersonCard(previewUser, Date.now(), {
@@ -890,6 +961,7 @@ async function createTopic() {
     });
     if (!res.ok) throw new Error('Failed');
     const topic = await res.json();
+    if (topic.room !== activeRoom) return;
     topics = mergeById([topic, ...topics]);
     syncTopicDropdown();
     renderTopics();
@@ -912,9 +984,11 @@ function syncTopicDropdown() {
   if (!select) return;
   const room = getRoom();
   const list = topics.filter(t => t.room === room);
+  const selected = select.value;
   select.innerHTML = list.length
     ? list.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')
     : '<option value="">No prompts yet</option>';
+  if (list.some(t => t.id === selected)) select.value = selected;
   updateSelectedTopicUI();
 }
 
@@ -962,7 +1036,7 @@ function renderTopics() {
 
   container.innerHTML = list.map(t => {
     const due = t.dueAt ? `Due ${new Date(t.dueAt).toLocaleString()}` : '';
-    const resp = responses.filter(r => r.topicId === t.id).sort((a, b) => a.createdAt - b.createdAt);
+    const resp = responses.filter(r => r.topicId === t.id && assetUrl(r.audioUrl)).sort((a, b) => a.createdAt - b.createdAt);
 
     const respHtml = resp.map(r => `
       <div class="response-item">
@@ -1034,7 +1108,7 @@ async function deleteResponse(responseId) {
 }
 
 function playAssembled(topicId) {
-  const queue = responses.filter(r => r.topicId === topicId).sort((a, b) => a.createdAt - b.createdAt);
+  const queue = responses.filter(r => r.topicId === topicId && assetUrl(r.audioUrl)).sort((a, b) => a.createdAt - b.createdAt);
   if (!queue.length) { toast('No responses'); return; }
   if (!playlistAudio) {
     playlistAudio = new Audio();
@@ -1076,17 +1150,23 @@ async function startRecording() {
     return;
   }
   try {
+    const room = activeRoom;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (room !== activeRoom) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
     recordingChunks = [];
     const mimeType = getSupportedAudioMime();
     mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
     mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordingChunks.push(e.data); };
     mediaRecorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      if (room !== activeRoom) return;
       recordedBlob = new Blob(recordingChunks, { type: mimeType || 'audio/webm' });
       updatePreview(recordedBlob);
       $('#submitResponseBtn').disabled = false;
       $('#recordStatus').textContent = 'Recording ready';
-      stream.getTracks().forEach(t => t.stop());
     };
     mediaRecorder.start();
     $('#recordStatus').textContent = 'Recording...';
@@ -1105,6 +1185,7 @@ function stopRecording() {
 }
 
 async function submitResponse() {
+  const room = activeRoom;
   const topicId = $('#responseTopic')?.value;
   if (!topicId) { toast('Pick a topic first'); return; }
   const name = getName();
@@ -1113,17 +1194,19 @@ async function submitResponse() {
 
   try {
     const uploadUrl = await uploadClip(recordedBlob);
+    if (room !== activeRoom) return;
     const duration = parseInt($('#preview').dataset.duration || '0', 10);
     const res = await fetch(apiUrl('/api/responses'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        topicId, name, room: getRoom(),
+        topicId, name, room,
         tags: '', note: '',
         audioUrl: uploadUrl, duration,
       })
     });
     if (!res.ok) throw new Error('Save failed');
+    if (room !== activeRoom) return;
     recordedBlob = null;
     $('#preview').src = '';
     $('#preview').dataset.duration = '0';
@@ -1190,19 +1273,6 @@ function getKindLabel(kindId) {
     if (type) return type.label;
   }
   return kindId;
-}
-
-function getKindMark(kindId, label) {
-  const marks = {
-    'quick-hello': 'Hi',
-    'phone-call': 'Call',
-    'facetime-video': 'Video',
-    'drive-time-call': 'Drive',
-    'video-call': 'Vid',
-    'screen-share': 'Share',
-    'async-text': 'Msg',
-  };
-  return marks[kindId] || String(label || kindId).slice(0, 4);
 }
 
 function getKindTooltip(kindId, label, minutes) {
@@ -1373,9 +1443,10 @@ function normalizePhoneHref(value, scheme) {
 }
 
 function normalizeWhatsAppHref(value) {
-  const phone = normalizePhone(value);
-  if (!phone || !phone.startsWith('+') || phone.includes(';ext=')) return null;
-  return `https://wa.me/${phone.replace(/[^\d]/g, '')}`;
+  const link = value.match(/^(?:https:\/\/)?wa\.me\/([1-9]\d{6,14})\/?$/i);
+  const number = value.replace(/[\s().-]/g, '').replace(/^00/, '+');
+  const digits = link?.[1] || number.match(/^\+([1-9]\d{6,14})$/)?.[1];
+  return digits ? `https://wa.me/${digits}` : null;
 }
 
 function normalizeFaceTimeHref(value) {
@@ -1452,8 +1523,144 @@ function withProtocol(value) {
 }
 
 function updateRoomLabel() {
+  const manifestHref = `manifest.json?r=${encodeURIComponent(getRoom())}`;
+  if ($('#appManifest')?.getAttribute('href') !== manifestHref) $('#appManifest')?.setAttribute('href', manifestHref);
+  if ($('#timingSummary')) $('#timingSummary').textContent = `Adjust timing: visible ${getSelectedMinutes()} min · chat ${getSelectedCallLength()} min · ${getAudienceLabel()}`;
   const el = $('#roomLabel');
   if (el) el.textContent = getRoom();
+  const welcome = $('#roomWelcome');
+  const demo = getRoom() === 'main';
+  if (welcome) welcome.textContent = demo
+    ? 'This is the public demo. Start a room for your group, then share it in your usual chat.'
+    : 'Anyone with this link or room name can see the board. No sign-in needed.';
+  $('#newRoomBtn').classList.toggle('primary-btn', demo);
+  $('#newRoomBtn').classList.toggle('secondary-btn', !demo);
+  $('#inviteMessageBtn').classList.toggle('primary-btn', !demo);
+  $('#inviteMessageBtn').classList.toggle('secondary-btn', demo);
+}
+
+function roomInviteUrl() {
+  const url = new URL(`${BASE_PATH}/`, window.location.origin);
+  url.searchParams.set('r', getRoom());
+  return url.toString();
+}
+
+function invitationMessage() {
+  return `Fancy a chat? See who’s free or add yourself when you have a few minutes. No sign-in needed.\n${roomInviteUrl()}`;
+}
+
+function showShareDialog(live) {
+  const dialog = $('#shareDialog');
+  if (live && (!socket.connected || !(myAvailableUntil > Date.now()))) return;
+  dialog.dataset.live = String(live);
+  $('#shareHeading').textContent = live ? 'Tell my group' : 'Invite your group';
+  $('#keepLabel').classList.toggle('hidden', !live);
+  $('#keepCard').checked = Boolean(resumeKey);
+  const until = live && new Date(myAvailableUntil).toLocaleString(undefined, {
+    weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  });
+  const draft = live
+    ? `I’m free until ${until}. Message me here or check who’s still free in our room.\n${roomInviteUrl()}#freeNow`
+    : invitationMessage();
+  $('#shareDraft').textContent = draft;
+  $('#openWhatsApp').href = 'https://wa.me/?text=' + encodeURIComponent(draft);
+  $('#shareHint').textContent = 'Choose a chat and send in WhatsApp. Anyone with the link can see the room.';
+  if (!dialog.open) dialog.showModal();
+}
+
+function randomHex(size) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(size)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function changeCardVisibility() {
+  const box = $('#keepCard');
+  const key = box.checked ? randomHex(16) : null;
+  const room = getRoom();
+  box.disabled = true;
+  $('#openWhatsApp').removeAttribute('href');
+  $('#copyDraft').disabled = true;
+  socket.timeout(5000).emit('keep-visible', key, (err, active) => {
+    box.disabled = false;
+    $('#copyDraft').disabled = false;
+    if (room !== getRoom() || !myAvailableUntil) return;
+    if (err || active !== Boolean(key)) {
+      $('#shareDialog').close();
+      toast('Could not confirm the change. Check your card before sharing.');
+      return;
+    }
+    resumeKey = key;
+    updateStatusTimer();
+    if ($('#shareDialog').open) showShareDialog(true);
+  });
+}
+
+function switchRoom() {
+  if (getRoom() === activeRoom) return;
+  loadRoomContacts(getRoom());
+  renderContactMethodsUI();
+  if (mediaRecorder?.state === 'recording') stopRecording();
+  playlistAudio?.pause();
+  recordedBlob = null;
+  $('#preview').pause();
+  URL.revokeObjectURL($('#preview').src);
+  $('#preview').removeAttribute('src');
+  $('#fileInput').value = '';
+  $('#submitResponseBtn').disabled = true;
+  $('#recordStatus').textContent = '';
+  for (const id of ['topicTitle', 'topicPrompt', 'topicDue']) $('#' + id).value = '';
+  updateRecordingSupport();
+  installPrompt = null;
+  $('#installAppBtn').classList.add('hidden');
+  clearTimeout(availabilityUpdateTimer);
+  myAvailableUntil = null;
+  hideStatusBanner();
+  clearSelections();
+  pendingConfirmations.clear();
+  $('#conversationNote').value = '';
+  $('#cardPreviewPanel').classList.add('hidden');
+  topics = [];
+  responses = [];
+  lastRoster = { users: [], now: Date.now() };
+  renderTopics();
+  syncTopicDropdown();
+  renderRoster();
+  history.replaceState(null, '', roomInviteUrl());
+  saveLocal();
+  joinRoom();
+  loadTopicsAndResponses();
+}
+
+function createGroupRoom() {
+  const label = $('#groupName').value;
+  if (!label.trim()) return;
+  const prefix = label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 19) || 'group';
+  const suffix = randomHex(6);
+  $('#room').value = `${prefix}-${suffix}`;
+  switchRoom();
+  $('#createRoomForm').classList.add('hidden');
+  $('#inviteMessageBtn').focus();
+  toast('Room ready. Invite your group or add yourself.');
+}
+
+function copyInviteLink() {
+  const inviteUrl = roomInviteUrl();
+  const showManualCopy = () => {
+    try {
+      window.prompt('Copy this shared room link:', inviteUrl);
+    } catch {
+      toast('Copy unavailable. Use the address bar link for this room.');
+    }
+  };
+
+  if (!navigator.clipboard?.writeText) {
+    showManualCopy();
+    return;
+  }
+
+  navigator.clipboard.writeText(inviteUrl).then(
+    () => toast('Shared room link copied!'),
+    showManualCopy
+  );
 }
 
 function getBasePath() {
@@ -1466,9 +1673,7 @@ function apiUrl(path) {
 }
 
 function assetUrl(path) {
-  if (!path) return '';
-  if (/^(blob:|data:|https?:|mailto:|tel:)/i.test(path)) return path;
-  return `${BASE_PATH}${path.startsWith('/') ? path : `/${path}`}`;
+  return /^\/uploads\/[0-9a-f]{32}$/.test(path) ? apiUrl(path) : '';
 }
 
 function esc(s) {
@@ -1544,8 +1749,11 @@ async function loadTopicsAndResponses() {
       fetch(apiUrl(`/api/topics?room=${encodeURIComponent(room)}`)),
       fetch(apiUrl(`/api/responses?room=${encodeURIComponent(room)}`))
     ]);
-    topics = await tRes.json();
-    responses = await rRes.json();
+    const nextTopics = await tRes.json();
+    const nextResponses = await rRes.json();
+    if (room !== getRoom()) return;
+    topics = nextTopics;
+    responses = nextResponses;
     renderTopics();
     syncTopicDropdown();
   } catch (err) {
@@ -1556,6 +1764,13 @@ async function loadTopicsAndResponses() {
 // === BINDINGS ===
 
 function bind() {
+  $('#installAppBtn').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    const prompt = installPrompt;
+    installPrompt = null;
+    $('#installAppBtn').classList.add('hidden');
+    try { await prompt.prompt(); } catch { toast('Use your browser menu to add this room to your home screen.'); }
+  });
   // Settings toggle
   $('#settingsToggle')?.addEventListener('click', () => {
     const panel = $('#setupPanel');
@@ -1567,13 +1782,39 @@ function bind() {
   });
 
   // Name/room changes
-  $('#name')?.addEventListener('input', saveLocal);
-  $('#room')?.addEventListener('change', () => {
-    saveLocal();
-    updateRoomLabel();
-    joinRoom();
-    loadTopicsAndResponses();
+  $('#name')?.addEventListener('input', () => { saveLocal(); updateReachReadiness(); });
+  $('#room')?.addEventListener('change', switchRoom);
+  $('#newRoomBtn')?.addEventListener('click', () => {
+    $('#createRoomForm').classList.remove('hidden');
+    $('#groupName').focus();
   });
+  $('#createRoomForm').addEventListener('submit', event => { event.preventDefault(); createGroupRoom(); });
+  $('#cancelRoomBtn').addEventListener('click', () => {
+    $('#createRoomForm').classList.add('hidden');
+    $('#newRoomBtn').focus();
+  });
+  $('#inviteMessageBtn').addEventListener('click', () => showShareDialog(false));
+  $('#shareNowBtn').addEventListener('click', () => showShareDialog(true));
+  $('#keepCard').addEventListener('change', changeCardVisibility);
+  $('#closeShare').addEventListener('click', () => $('#shareDialog').close());
+  $('#copyDraft').addEventListener('click', async () => {
+    const draft = $('#shareDraft').textContent;
+    if (await copyText(draft)) $('#shareHint').textContent = 'Copied. Paste into your chat or email.';
+    else $('#shareHint').textContent = 'Select the message above and copy it manually.';
+  });
+  $('#openWhatsApp').addEventListener('click', event => {
+    if ($('#shareDialog').dataset.live === 'true' && (!socket.connected || !(myAvailableUntil > Date.now()))) {
+      event.preventDefault();
+      $('#shareDialog').close();
+    }
+  });
+  if (navigator.share) {
+    $('#nativeShareBtn').classList.remove('hidden');
+    $('#nativeShareBtn').addEventListener('click', async () => {
+      try { await navigator.share({ title: "Who's Available", text: invitationMessage() }); }
+      catch (err) { if (err.name !== 'AbortError') showShareDialog(false); }
+    });
+  }
 
   // Dark mode
   $('#darkModeToggle')?.addEventListener('click', toggleDarkMode);
@@ -1588,14 +1829,8 @@ function bind() {
   $('#saveContactMethods')?.addEventListener('change', saveLocal);
 
   // Share/invite
-  $('#shareBtn')?.addEventListener('click', () => {
-    const url = new URL(window.location.href);
-    url.searchParams.set('r', getRoom());
-    navigator.clipboard.writeText(url.toString()).then(
-      () => toast('Invite link copied!'),
-      () => prompt('Copy this link:', url.toString())
-    );
-  });
+  $('#shareBtn')?.addEventListener('click', copyInviteLink);
+  $('#shareRoomBtn')?.addEventListener('click', copyInviteLink);
 
   // Duration pills
   $$('.dur-pill').forEach(btn => {
@@ -1603,6 +1838,7 @@ function bind() {
       $$('.dur-pill').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       saveLocal();
+      updateRoomLabel();
       // If already available, update duration
       if (myAvailableUntil) {
         goAvailable();
@@ -1613,20 +1849,18 @@ function bind() {
   $$('.audience-pill').forEach(btn => {
     btn.addEventListener('click', () => {
       setAudience(btn.dataset.audience);
-      saveLocal();
-      if (myAvailableUntil) {
-        goAvailable();
-      }
+      updateRoomLabel();
+      scheduleAvailabilityUpdate();
+      if (myAvailableUntil) showStatusBanner([...selectedKinds]);
     });
   });
 
   $$('.call-length-pill').forEach(btn => {
     btn.addEventListener('click', () => {
       setCallLength(parseInt(btn.dataset.callMin, 10));
-      saveLocal();
-      if (myAvailableUntil) {
-        goAvailable();
-      }
+      updateRoomLabel();
+      scheduleAvailabilityUpdate();
+      if (myAvailableUntil) showStatusBanner([...selectedKinds]);
     });
   });
 
@@ -1695,10 +1929,34 @@ function bind() {
   updateRecordingSupport();
 
   // Socket events
-  socket.on('connect', () => joinRoom());
+  socket.on('connect', () => {
+    $('#connectionStatus').textContent = 'Connected';
+    joinRoom();
+  });
+  socket.on('disconnect', () => {
+    $('#connectionStatus').textContent = resumeKey ? 'Reconnecting. Your card may still be visible until the timer ends.' : 'Reconnecting. Share again once connected.';
+    $('#shareDialog').close();
+    clearTimeout(availabilityUpdateTimer);
+    $('#statusBanner').classList.add('hidden');
+    if (!resumeKey) {
+      myAvailableUntil = null;
+      clearSelections();
+    }
+    lastRoster = { users: [], now: Date.now() };
+    pendingConfirmations.clear();
+    renderRoster();
+  });
+  socket.on('connect_error', () => {
+    $('#connectionStatus').textContent = 'Cannot reach the live board. Check your connection; this page will retry.';
+  });
   socket.on('topics', data => { topics = mergeById(data || []); renderTopics(); syncTopicDropdown(); });
   socket.on('responses', data => { responses = data || []; renderTopics(); });
-  socket.on('roster', data => { lastRoster = data || { users: [], now: Date.now() }; renderRoster(); });
+  socket.on('roster', data => {
+    lastRoster = data || { users: [], now: Date.now() };
+    const mine = lastRoster.users.find(u => u.id === socket.id);
+    if (mine && myAvailableUntil) myAvailableUntil = mine.availableUntil;
+    renderRoster();
+  });
   socket.on('availability-ended', () => {
     myAvailableUntil = null;
     hideStatusBanner();
@@ -1708,7 +1966,18 @@ function bind() {
 
   // Timers
   rosterTimer = setInterval(() => {
-    renderRoster();
+    const now = Date.now();
+    const expired = lastRoster.users.some(u => u.availableUntil <= now);
+    const pending = pendingConfirmations.size;
+    prunePendingConfirmations(now);
+    if (expired || pending !== pendingConfirmations.size) {
+      lastRoster.users = lastRoster.users.filter(u => u.availableUntil > now);
+      renderRoster();
+    } else {
+      $$('#list [data-until]').forEach(timer => {
+        timer.textContent = formatDuration(Math.max(0, Number(timer.dataset.until) - now));
+      });
+    }
     updateStatusTimer();
   }, 1000);
 }
@@ -1724,11 +1993,10 @@ async function init() {
   renderTopics();
   renderRoster();
 
-  // If user has a name, join automatically; otherwise show setup
-  if (getName()) {
-    joinRoom();
-    loadTopicsAndResponses();
-  }
+  // Browsing the room never requires a name.
+  joinRoom();
+  loadTopicsAndResponses();
+  if (socket.connected) $('#connectionStatus').textContent = 'Connected';
 }
 
 // Pure helpers exposed for automated smoke tests. Harmless in production:

@@ -1,63 +1,83 @@
-# Who's Available — minimal app
+# Who’s Available
 
-A tiny realtime page to show **who’s available**, **for what kind of chat**, and **for how long**.
+A shared board for the moments when a conversation would be useful and you have time for one. Say what you’re up for, leave a way to reach you, and appear briefly in your group’s room. Conversations happen in the tools you already use.
 
-**Live app:** https://info.unjournal.org/available/ · **[What works / what's next](https://info.unjournal.org/available/status.html)** · **[Suggest an idea or report a bug](https://github.com/daaronr/test_gitbook_schmooze_thing/issues/new/choose)**
+Use it for informal team office hours, research collaborations, project check-ins, coworking, or catching up with friends. Optional voice prompts let the same group continue a discussion when people don’t overlap.
 
-- No accounts, no database — just open the page and click “I’m available”.
-- Works well for hack days, conferences, coworking, or office hours.
-- Optional **rooms** via `?r=room-name` so you can split groups.
+## Start a WhatsApp group trial
 
-## Run it (Mac/Linux/Windows)
+1. Open the app and choose **New room**. Give the group a short, non-sensitive label. Keep the generated link for future conversations.
+2. Choose **Invite via WhatsApp**. Review the draft, open WhatsApp, choose your group and send it there. Pin the link. People can browse without signing up or sharing their number.
+3. When you have time, tap **Quick hello**. Enter your name and choose how to be reached. For WhatsApp, enter a number with + and the country code, or paste a wa.me link. Everyone who can open the room can see the contacts you post. A meeting link works if you prefer to keep your number off the board.
+4. Tap **Tell my group** for a draft with your end time and a link straight to the board. It leaves out your phone number and conversation note. To keep your card up while using WhatsApp, check **Keep my card visible** before switching apps. Use the original tab to stop early. If you close or reload it, you may have to wait for expiry.
+5. Tap a contact on a card to start a conversation. Mark someone busy only once you’ve connected. **Add 10 min** extends your window and **Stop sharing** ends it. Messages already sent in WhatsApp stay there.
 
-```bash
+For example, pin one link for informal team office hours, another for a research collaboration, and another for friends. Use separate rooms for groups who should see different contact details. The app remembers your display name across rooms and keeps saved contacts separate. The first time you use this version, re-enter the contacts you want in each room.
+
+## On your phone
+
+Open the room in Safari on iPhone or iPad and choose Share → Add to Home Screen. In Chrome on Android, use Install app or Add to Home screen. You can also use the in-page installation guide. The home-screen shortcut opens that room.
+
+The board needs a connection. By default a disconnect removes your card. If you opted to stay visible, the server keeps it until the deadline and the original tab can reclaim it when it reconnects. A restart clears availability. The app sends no background alerts.
+
+## Fit it into existing conversations
+
+| Where your group works | How to use the board |
+| --- | --- |
+| Slack, Teams, or Discord | Pin the invitation in a channel. Add a meeting or direct contact link to your reach settings. |
+| WhatsApp, Signal, Telegram, or SMS | Choose WhatsApp or copy the message into your existing group. Add your contact link to your card. |
+| Email | Paste the invitation into the ongoing thread. An email address can also be a reach option. |
+| Notion, a shared document, or a project page | Add the room as a regular link beside your other collaboration links. |
+| Zoom, Meet, or Teams calls | Use a meeting link you already have. The meeting’s own access rules still apply. |
+
+These are shared links and app handoffs. There are no channel bots, automatic notifications, calendar sync, or automatic meeting creation. Opening a contact link does not confirm a call connected. The existing “mark busy” action lets a room participant remove someone from the roster after connecting.
+
+## Privacy and storage
+
+**Rooms have no authentication or access controls.** Anyone who knows a room name can join. Generated names help avoid accidental overlap but do not make a private workspace. Names are self-reported. Shared topics and responses can be deleted without sign-in.
+
+For The Unjournal, use this prototype for nonconfidential coordination. Keep evaluator identities, evaluation details, correspondence, payments, and internal assessments in the existing controlled tools. The same applies to sensitive personal conversations.
+
+- Availability and the optional reconnect key live in server memory. The key is held only by the original tab and the server.
+- Names and preferences stay in this browser. Uncheck the remember option in settings to clear saved contacts for the current room.
+- Topics and response metadata persist in SQLite at `STORAGE_DIR/db/schmooze.db` (default: `data/db/schmooze.db`).
+- Clips persist under `STORAGE_DIR/uploads` (default: `uploads/`). Deleting a prompt or response currently removes database records, not the audio file. Uploaded file URLs are not access-controlled.
+- Feedback goes to public GitHub issues. Leave out contact details and room links. The board loads no third-party annotation script.
+
+## Try it with five people
+
+Choose one group and one recurring situation, such as an informal team check-in. Share one room and agree on a short overlap window. Over a week, observe whether people can join unaided, find the room again, reach someone, and start a useful conversation. Ask what prevented use when the room was empty. Use that evidence to choose between alerts, stronger privacy, and a specific platform integration.
+
+See [PROJECT_REVIEW.md](PROJECT_REVIEW.md) for the technical assessment and priorities.
+
+## Run locally
+
+```sh
 npm install
 npm start
-# It auto-opens your browser to http://localhost:3000 (or the next free port)
 ```
 
-## Use it with others
+Node.js, Express, Socket.IO, and SQLite; vanilla HTML/CSS/JavaScript with no browser build step. The server opens a browser and tries another port if 3000 is occupied. Health check: `GET /api/health` returns an object with `ok: true`.
 
-- **Same Wi‑Fi:** Share your LAN IP and port, e.g. `http://192.168.1.23:3000`.
-- **Public link:** Use a tunnel (e.g. `ngrok http 3000`) and share the https URL.
-- **Rooms:** Append `?r=hallway-a` and share that link to put everyone in the same room.
+Local development binds to localhost, which is only usable on your own computer. Use a shared deployment or HTTPS tunnel for remote collaborators and browser recording. `NODE_ENV=production` binds to all interfaces and disables browser opening. Optional variables: `PORT`, `STORAGE_DIR`, `ELECTRON`.
 
-## Deploy it publicly
+To run the protocol smoke check, start an isolated server, then run the second command in another terminal:
 
-This app needs a real Node process because it uses Socket.IO, so static hosts are not a fit.
+```sh
+ELECTRON=1 PORT=3127 STORAGE_DIR=/tmp/available-test node server.js
+node scripts/smoke-test.js http://localhost:3127
+```
 
-### Render
+The check requires Node 22 or newer. It uses disposable rooms and includes a full minute of real expiry time. It creates no saved topics or recordings.
 
-This repo includes `render.yaml` for a straightforward deploy:
+## Hosting
 
-1. Connect the repo in Render.
-2. Create the web service from `render.yaml`.
-3. Keep the attached disk so uploads and SQLite data survive restarts.
+A running Node service is required. `render.yaml` defines a Render deployment with health check `/api/health` and persistent storage at `/var/data`. Preserve the disk for SQLite and clips. `deploy/` contains service and reverse-proxy configuration, including the `/available/` path.
 
-Render settings used by the blueprint:
+For a deployment under `/available/`, check `/available/api/health`, confirm that a URL with `?r=` keeps its room through the trailing-slash redirect, and run the smoke check with the HTTPS base ending in `/available` (no final slash). Confirm that a second browser sees a post appear and disappear. Publishing the static files alone cannot provide a live board.
 
-- Start command: `npm start`
-- Health check: `/api/health`
-- Persistent disk mount: `/var/data`
-- Storage env var: `STORAGE_DIR=/var/data`
-
-Availability remains intentionally in-memory, so the live roster clears on restart even though topics, responses, and uploads persist.
-
-## What people do on the page
-
-1. Type your **name** (and optionally a **room** name).
-2. Tick what kind of chat you’re up for (quick hello, coffee, technical, brainstorm).
-3. Set **how long** (10/15/30/60 or custom minutes).
-4. Optionally add **location/link** and a short **note**.
-5. Click **“I’m available”**.
-6. Your card shows up to everyone with a live **countdown**. You can **extend +10m** or mark **Done**.
-
-## Tech
-
-- Node.js + Express + Socket.IO
-- In‑memory store (resets when server restarts)
-- Auto‑port fallback if 3000 is in use
-- Auto‑opens your default browser when the server starts
+The Electron wrapper is experimental, with outstanding packaging and tray-control issues described in the review. Use the browser for the group trial.
 
 ## License
+
 MIT

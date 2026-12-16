@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reconnect · Who’s Available</title>
+  <style>body{font:18px/1.5 system-ui,sans-serif;margin:10vh auto;padding:24px;max-width:480px;background:#f4f7f3;color:#19392e}button{font:inherit;padding:12px 20px;background:#16745c;color:white;border:0;border-radius:8px}p{margin:20px 0}</style>
+</head>
+<body>
+  <h1>You’re offline</h1>
+  <p>This room needs a live connection to show who’s free. We won’t show an old roster as current availability.</p>
+  <button onclick="location.reload()">Try again</button>
+  <p>Your room link is still here. When connected, share your availability again if you want to appear.</p>
+  <script>window.addEventListener('online', () => location.reload());</script>
+</body>
+</html>
