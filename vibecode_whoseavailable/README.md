@@ -1,5 +1,7 @@
 # Who’s Available
 
+[Open Who’s Available](https://api.unjournal.org/available/) · [Phone and WhatsApp walkthrough](https://api.unjournal.org/available/walkthrough.html)
+
 A shared board for the moments when a conversation would be useful and you have time for one. Say what you’re up for, leave a way to reach you, and appear briefly in your group’s room. Conversations happen in the tools you already use.
 
 Use it for informal team office hours, research collaborations, project check-ins, coworking, or catching up with friends. Optional voice prompts let the same group continue a discussion when people don’t overlap.

@@ -1,5 +1,7 @@
 # Who’s Available (The Big Schmooze)
 
+[Open Who’s Available](https://api.unjournal.org/available/) · [Phone and WhatsApp walkthrough](https://api.unjournal.org/available/walkthrough.html)
+
 See who has a few minutes to talk. Pin one room link in an existing WhatsApp group, Slack channel, email thread or project page. People can look without signing up. A card says what someone is up for, how to reach them and when the offer ends.
 
 ## Try it with your group
