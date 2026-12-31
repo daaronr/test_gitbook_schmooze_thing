@@ -175,6 +175,7 @@ function renderQuickTaps() {
 }
 
 function onQuickTap(btn) {
+  roomCalendar.cancelAuto();
   if (!socket.connected) return toast('Wait for the board to reconnect.');
   const kindId = btn.dataset.kind;
 
@@ -535,6 +536,44 @@ function joinRoom() {
       myAvailableUntil = null;
     }
   });
+}
+
+function prepareHello() {
+  if (!socket.connected || myAvailableUntil || selectedKinds.size) {
+    toast('Connect and stop any current offer first.');
+    return;
+  }
+  if (!getName() || !usableContacts().length) {
+    $('#setupPanel').classList.remove('hidden');
+    $('#setupPanel').scrollIntoView({ block: 'nearest' });
+    toast('Add your name and a contact in settings, then try again.');
+    return;
+  }
+  const minutes = Math.min(15, getSelectedMinutes());
+  const profile = () => ({
+    room: getRoom(), name: getName(), ...getAvailabilityPayload(['quick-hello'], minutes),
+    callLength: 5
+  });
+  const approved = profile();
+  const contacts = approved.contactMethods.map(m => m.value).join(', ');
+  return {
+    minutes,
+    confirm: () => window.confirm(`Post one Quick hello in “${approved.room}” as ${approved.name} at the first opening in the next 45 minutes, possibly now?\n\nAnyone in the room can see these contacts: ${contacts}\nNote: ${approved.conversationNote || '(none)'}\nVisible for up to ${minutes} minutes.${approved.shareName ? ' Includes your name in the agent summary.' : ''}`),
+    ready: () => socket.connected && !myAvailableUntil && !selectedKinds.size &&
+      Math.min(15, getSelectedMinutes()) === minutes &&
+      activeRoom === approved.room && JSON.stringify(profile()) === JSON.stringify(approved),
+    post(until) {
+      selectedKinds.add('quick-hello');
+      $('.quick-tap[data-kind="quick-hello"]')?.classList.add('selected');
+      setCallLength(5);
+      socket.emit('join', approved);
+      socket.emit('set-available', { ...approved, stopAt: until });
+      myAvailableUntil = until;
+      showStatusBanner(['quick-hello']);
+      updateRoomLabel();
+      toast('Quick hello posted');
+    }
+  };
 }
 
 function goAvailable() {
@@ -1765,7 +1804,7 @@ function changeCardVisibility() {
 
 function switchRoom() {
   if (getRoom() === activeRoom) return;
-  roomCalendar.reset();
+  roomCalendar.leaveRoom();
   loadRoomContacts(getRoom());
   renderContactMethodsUI();
   if (mediaRecorder?.state === 'recording') stopRecording();
@@ -2118,6 +2157,7 @@ function bind() {
     joinRoom();
   });
   socket.on('disconnect', () => {
+    roomCalendar.cancelAuto();
     $('#connectionStatus').textContent = resumeKey ? 'Reconnecting. Your card may still be visible until the timer ends.' : 'Reconnecting. Share again once connected.';
     $('#shareDialog').close();
     clearTimeout(availabilityUpdateTimer);
@@ -2172,7 +2212,15 @@ function bind() {
 async function init() {
   loadLocal();
   fromQS();
-  roomCalendar.init(apiUrl('/api/config/calendar'), roomInviteUrl, getSelectedMinutes);
+  roomCalendar.init({
+    link: roomInviteUrl, minutes: getSelectedMinutes, prepare: prepareHello,
+    suggest(minutes) {
+      if (myAvailableUntil) return toast('Stop your existing card before changing the next post.');
+      setDuration(minutes);
+      updateRoomLabel();
+      saveLocal();
+    }
+  });
   const workspaceReady = loadSlackDestination();
   updateAgentPrompt();
   registerAgentTool();

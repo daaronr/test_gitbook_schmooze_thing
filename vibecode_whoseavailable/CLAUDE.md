@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm install    # Install dependencies
 npm start      # Run server (auto-opens browser, falls back to next port if 3000 busy)
+node --test scripts/calendar-test.js  # Synthetic Calendar checks
 ```
 
 ## Architecture

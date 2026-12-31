@@ -1727,3 +1727,31 @@ footer a {
   .topic-options-row { flex-wrap: wrap; }
   .topic-options-row input { min-width: 0; }
 }
+
+#calendarPanel .setup-actions a { text-decoration: none; }
+#calendarPanel input, .overlap input { margin-bottom: 10px; }
+#calendarPanel > summary::after, #filters > summary::after { content: ' +'; }
+#calendarPanel[open] > summary::after, #filters[open] > summary::after { content: ' −'; }
+.overlap { max-width: 740px; }
+.overlap h1 { font-size: 26px; }
+.overlap-actions {
+  position: sticky;
+  top: 4px;
+  z-index: 1;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+.time-grid button { scroll-margin-top: 148px; }
+.overlap-actions p { margin: 6px 0 0; }
+.time-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(94px, 1fr));
+  gap: 6px;
+}
+.time-grid button[aria-pressed="true"] {
+  background: var(--accent-strong);
+  color: var(--surface);
+  border-color: var(--accent-strong);
+}

@@ -18,11 +18,21 @@ For example, pin one link for informal team office hours, another for a research
 
 ## Google Calendar
 
-Open **Google Calendar** above the conversation choices. **See my day** opens your schedule. **Plan a room chat** opens an editable Google event with the room link. Pick a time, add guests if you like, and save in Google. Anyone who can read the link can join. When the time comes, open the room and tap a conversation type to appear.
+Open **Google Calendar** above the conversation choices. The live board only shows people who are available now.
 
-If the host enabled **Check free time**, choose a Google account to check the next hour on its primary calendar. The page suggests a visibility duration. Choose it under **Adjust timing**. For five minutes the board warns you before you post or extend across a busy time or beyond the checked hour. You can override the warning. Calendar changes require a fresh check, and a new conflict won't remove a live card.
+**Check free time** checks the next 65 minutes. Use the suggested visibility for your next post or choose a shorter one. For five minutes the board warns before a post or extension would leave your checked window. You can override the warning. Changes to your schedule require a new check.
 
-The browser requests busy intervals directly from Google. It sends no event details, intervals or Google access token to the board server. **Clear check** or switching rooms discards the result. Clearing the result doesn't revoke Google's permission. Manage grants in [Google Account connections](https://myaccount.google.com/connections).
+**Include other calendars** accepts IDs from Google Calendar → Settings → Integrate calendar. Your primary calendar and any work or personal calendars you add block time. The Google account you choose must have access to all of them. To combine accounts, first share free/busy access with that account. An unreadable calendar stops the check.
+
+For regular drop-in hours, create a separate **Who’s Available** calendar in Google. Add an event marked Busy for each window when you welcome a chat. Enter its ID in the separate chat field. Only time within those events qualifies, and commitments on your other calendars take priority. Leave the field blank to use all free time.
+
+**Offer a Quick hello automatically** lets you approve a single post. Add a name and contact first. Review your card details after Google authorization. The tab checks immediately and then once a minute for up to 45 minutes while visible. As soon as five minutes are open, it posts for your selected visibility, capped at 15 minutes and the end of the opening. Cancel the wait, switch tabs, disconnect, switch rooms or post manually to stop waiting. Once posted, the ordinary card timer takes over. A later calendar change won’t remove the card. Use **Stop sharing** to end it early.
+
+**Compare times with someone** opens [a separate page](public/overlap.html). Choose 15-minute slots in the next 24 hours. Optionally filter with Google first. Send the link directly. Each recipient can narrow the list and forward a new link. For a group, pass the latest link from person to person. Separate replies don't merge. Times display in each viewer's time zone. The selected slots are in the URL fragment, which the browser omits from HTTP requests. Anyone who gets a link can read or forward the times. Links are snapshots, can't be revoked and may remain in history. No room link or identity is attached.
+
+Checking and comparing times never reserve an event. **Plan a room chat** still opens an editable Google event draft with the room link. Anyone who can read that link can join.
+
+The board server receives no Google token, calendar IDs or busy lists. Google sign-in loads when you open the calendar controls on a configured host. The page keeps the token in memory during the request or automatic wait. **Clear check** discards the result and cancels the wait. Switching rooms also clears calendar IDs. Manage permissions in [Google Account connections](https://myaccount.google.com/connections).
 
 ## Share in Slack
 
@@ -97,11 +107,11 @@ The check requires Node 22 or newer. It uses disposable rooms and includes a ful
 
 ## Optional Google Calendar setup for hosts
 
-The day view and event draft work without credentials. For the private check, enable Google Calendar API in a dedicated Google Cloud project, configure the OAuth audience and consent screen, and add pilot accounts as test users if using external testing. Request only [calendar.freebusy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query).
+Manual comparison, the day view and event draft work without credentials. For the private check, enable Google Calendar API in a dedicated Google Cloud project, configure the OAuth audience and consent screen, and add pilot accounts as test users if using external testing. Configure both [free/busy scopes](https://developers.google.com/workspace/calendar/api/auth). The app requests `calendar.freebusy` for primary-only checks or `calendar.events.freebusy` for multiple calendars accessible to the selected account. It uses the [FreeBusy endpoint](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) only.
 
 Create a [Web application client](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid). Add the exact JavaScript origins you serve, such as `http://localhost`, `http://localhost:3127` for tests or `https://api.unjournal.org` for hosting. Google authorizes the entire origin, including sibling apps. Only use a trusted origin. Set `GOOGLE_CALENDAR_CLIENT_ID` to the public web client ID and restart. No client secret or redirect route is used. The [Google Identity Services popup](https://developers.google.com/identity/oauth2/web/guides/use-token-model) needs scripts from accounts.google.com and requests to www.googleapis.com.
 
-Test with a busy block starting in ten minutes. A fifteen-minute post should prompt before sharing. Cancel and check a second tab stays empty, then try five minutes and extend. Verify a denied request leaves manual posting available.
+Run `node --test scripts/calendar-test.js` for interval and input checks. Test with a busy block starting in ten minutes. A fifteen-minute post should prompt before sharing. Cancel and check a second tab stays empty, then try five minutes and extend. Verify a denied request leaves manual posting available.
 
 ## Optional Slack setup for hosts
 

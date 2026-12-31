@@ -261,6 +261,9 @@ io.on('connection', (socket) => {
     if (!room.users.has(socket.id)) return;
     const minutes = clampMinutes(payload.minutes, 15);
     const now = Date.now();
+    const deadline = now + minutes * 60000;
+    const until = Number.isSafeInteger(payload.stopAt) ? Math.min(deadline, payload.stopAt) : deadline;
+    if (until <= now) return;
     const u = room.users.get(socket.id);
     // allow updating profile fields at the same time
     if (payload.kinds) u.kinds = validateKinds(payload.kinds);
@@ -274,7 +277,7 @@ io.on('connection', (socket) => {
     u.resumeKey = typeof payload.resumeKey === 'string' && /^[a-f0-9]{32}$/.test(payload.resumeKey)
       ? payload.resumeKey : null;
     u.shareName = payload.shareName === true;
-    u.availableUntil = now + minutes * 60 * 1000;
+    u.availableUntil = until;
     u.updatedAt = now;
     emitRoster(roomName);
   });

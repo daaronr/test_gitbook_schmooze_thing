@@ -1,132 +1,175 @@
 const roomCalendar = (() => {
-  const minute = 60000;
-  const scope = 'https://www.googleapis.com/auth/calendar.freebusy';
-  const panel = document.querySelector('#calendarPanel');
-  const draft = document.querySelector('#calendarDraft');
-  const check = document.querySelector('#checkBusy');
-  const clear = document.querySelector('#clearBusy');
-  const result = document.querySelector('#calendarResult');
-  let snapshot, timer, generation = 0, getMinutes, roomLink;
+  const { minute, selection, query, authorize } = calendarCore;
+  const byId = id => document.getElementById(id);
+  const panel = byId('calendarPanel');
+  const check = byId('checkBusy');
+  const clear = byId('clearBusy');
+  const suggest = byId('useSuggestion');
+  const result = byId('calendarResult');
+  const extra = byId('calendarIds');
+  const dedicated = byId('chatCalendar');
+  const pending = byId('autoPending');
+  const time = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  let snapshot, timer, poll, generation = 0, board, clientId;
 
   function reset() {
     generation++;
     clearInterval(timer);
+    clearTimeout(poll);
     snapshot = null;
     result.textContent = '';
     clear.classList.add('hidden');
-    check.disabled = !window.google?.accounts?.oauth2;
+    suggest.classList.add('hidden');
+    pending.classList.add('hidden');
+    check.disabled = byId('autoHello').disabled = false;
+  }
+
+  function leaveRoom() {
+    reset();
+    extra.value = dedicated.value = '';
+  }
+
+  function cancelAuto() {
+    if (pending.classList.contains('hidden')) return;
+    reset();
+    result.textContent = 'Automatic offer canceled.';
   }
 
   function refresh() {
-    if (!roomLink) return;
+    if (!board) return;
     const params = new URLSearchParams({
-      action: 'TEMPLATE', text: 'Drop-in chat', details: 'Join the room: ' + roomLink()
+      action: 'TEMPLATE', text: 'Drop-in chat', details: 'Join the room: ' + board.link()
     });
-    draft.href = 'https://calendar.google.com/calendar/render?' + params;
+    byId('calendarDraft').href = 'https://calendar.google.com/calendar/render?' + params;
     if (!snapshot) return;
-    const { start, end, busy } = snapshot;
+    const { start, free } = snapshot;
     const now = Date.now();
-    const time = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     if (now >= start + 5 * minute) {
       reset();
-      result.textContent = 'Check expired. Check again for current busy times.';
+      result.textContent = 'Check expired. Check again for current times.';
       return;
     }
-    const next = busy.find(period => period.end > now);
-    const until = next?.start ?? end;
-    const fits = [60, 30, 15, 5].find(m => now + m * minute <= until);
-    const message = until <= now ? 'Busy now.' :
-      (next ? 'Next busy time at ' : 'No busy time through ') + time(until) + '. ' +
+    const next = free.find(period => period.end > now && period.start < now + 60 * minute);
+    const fits = [60, 30, 15, 5].find(m => now + m * minute <= next?.end);
+    const recommend = fits && next.start <= now && fits !== board.minutes();
+    suggest.classList.toggle('hidden', !recommend);
+    if (recommend) {
+      suggest.textContent = 'Use ' + fits + ' min for my next post';
+      suggest.onclick = () => {
+        if (Date.now() < start + 5 * minute && Date.now() + fits * minute <= next.end) board.suggest(fits);
+        refresh();
+      };
+    }
+    let message = 'No opening in the hour checked.';
+    if (next?.start > now) message = 'Next opening at ' + time(next.start) + '.';
+    else if (next) message = 'Free through ' + time(next.end) + '. ' +
       (fits ? 'You have room for a ' + fits + ' min post.' : 'Less than 5 min left.');
     result.textContent = 'Checked at ' + time(start) + '. ' + message +
-      ' Selected visibility: ' + getMinutes() + ' min. Change it under Adjust timing.';
+      ' Selected visibility: ' + board.minutes() + ' min. Change it under Adjust timing.';
   }
 
   function allowUntil(until) {
     refresh();
     if (!snapshot) return true;
     const now = Date.now();
-    const conflict = snapshot.busy.some(p => p.start < until && p.end > now);
-    if (!conflict && until <= snapshot.end) return true;
-    const reason = conflict ? 'This overlaps a busy time.' : 'This goes beyond the hour checked.';
-    return window.confirm(reason + ' Share for that long anyway?');
+    if (snapshot.free.some(p => p.start <= now && p.end >= until)) return true;
+    return window.confirm('This goes outside your checked free time. Share for that long anyway?');
   }
 
-  async function query(token, request) {
-    const start = Date.now();
-    const end = start + 60 * minute;
-    const response = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
-      method: 'POST', referrerPolicy: 'no-referrer', redirect: 'error',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        timeMin: new Date(start).toISOString(), timeMax: new Date(end).toISOString(),
-        items: [{ id: 'primary' }]
-      }),
-      signal: AbortSignal.timeout(15000)
-    });
-    if (!response.ok) throw new Error();
-    const calendar = (await response.json()).calendars?.primary;
-    if (calendar?.errors?.length || !Array.isArray(calendar?.busy)) throw new Error();
-    const busy = calendar.busy.map(p => {
-      const start = Date.parse(p.start), end = Date.parse(p.end);
-      if (!(start < end)) throw new Error();
-      return { start, end };
-    }).sort((a, b) => a.start - b.start);
-    if (generation !== request) return;
-    snapshot = { start, end, busy };
-    check.disabled = false;
-    timer = setInterval(refresh, 10000);
-    refresh();
-  }
-
-  function authorize(clientId) {
+  async function run(automatic) {
+    let calendars;
+    try { calendars = selection(extra.value, dedicated.value); }
+    catch (error) { result.textContent = error.message; return; }
+    const offer = automatic && board.prepare();
+    if (automatic && !offer) return;
     reset();
     const request = generation;
-    check.disabled = true;
+    check.disabled = byId('autoHello').disabled = true;
     clear.classList.remove('hidden');
     result.textContent = 'Waiting for Google…';
-    function failed() {
+
+    function finish(message) {
       if (request !== generation) return;
       reset();
-      result.textContent = 'Couldn’t check your calendar. Try again or use See my day.';
+      result.textContent = message;
     }
-    try {
-      google.accounts.oauth2.initTokenClient({
-        client_id: clientId, scope, include_granted_scopes: false,
-        error_callback: failed,
-        callback: response => {
-          if (request !== generation) return;
-          if (response.error || !response.access_token) return failed();
-          query(response.access_token, request).catch(failed);
-        }
-      }).requestAccessToken();
-    } catch { failed(); }
+    function failed() {
+      finish('Couldn’t check all calendars. Check IDs and permissions or try again. No automatic offer is pending.');
+    }
+
+    let token;
+    try { token = await authorize(clientId, calendars); }
+    catch { failed(); return; }
+    if (request !== generation) return;
+    if (automatic) {
+      if (document.hidden || !offer.ready() || !offer.confirm()) {
+        finish('Automatic offer canceled. Nothing was posted.');
+        return;
+      }
+      pending.classList.remove('hidden');
+      byId('autoStatus').textContent = 'Checking for a Quick hello…';
+    }
+    const deadline = Date.now() + 45 * minute;
+    async function inspect() {
+      const start = Date.now();
+      // Cover a one-hour post made at any point before the five-minute check expires.
+      const end = start + 65 * minute;
+      if (automatic && (start >= deadline || document.hidden || !offer.ready())) {
+        finish('Automatic offer canceled. Check your room, contacts and connection.');
+        return;
+      }
+      const free = await query(token, calendars, start, end);
+      if (request !== generation) return;
+      if (!automatic) {
+        snapshot = { start, free };
+        check.disabled = byId('autoHello').disabled = false;
+        timer = setInterval(refresh, 10000);
+        refresh();
+        return;
+      }
+      const now = Date.now();
+      if (now >= deadline || document.hidden || !offer.ready() || now - start > 20000) {
+        finish('Automatic offer canceled. Nothing was posted.');
+        return;
+      }
+      const opening = free.find(p => p.start <= now && p.end >= now + 5 * minute);
+      if (!opening) {
+        result.textContent = 'No five-minute opening yet. Checking once a minute.';
+        byId('autoStatus').textContent = 'Waiting to post a Quick hello until ' + time(deadline);
+        poll = setTimeout(() => inspect().catch(failed), Math.min(minute, deadline - now));
+        return;
+      }
+      finish('Posted one Quick hello. No further posts are scheduled.');
+      offer.post(Math.min(opening.end, now + offer.minutes * minute));
+      snapshot = { start, free };
+      clear.classList.remove('hidden');
+      timer = setInterval(refresh, 10000);
+      refresh();
+    }
+    await inspect().catch(failed);
   }
 
-  function init(configUrl, link, minutes) {
-    roomLink = link;
-    getMinutes = minutes;
+  function init(callbacks) {
+    board = callbacks;
     refresh();
-    clear.addEventListener('click', reset);
+    clear.onclick = reset;
+    extra.oninput = dedicated.oninput = reset;
+    byId('cancelAuto').onclick = cancelAuto;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAuto(); });
+    window.addEventListener('pagehide', reset);
     panel.addEventListener('toggle', async () => {
-      if (!panel.open) return;
-      let clientId;
       try {
-        ({ clientId } = await (await fetch(configUrl)).json());
-      } catch { return; }
-      if (!clientId) return;
-      document.querySelector('#calendarCheck').classList.remove('hidden');
-      const script = document.createElement('script');
-      script.src = 'https://accounts.google.com/gsi/client';
-      script.referrerPolicy = 'no-referrer';
-      script.onload = () => {
-        check.disabled = false;
-        check.onclick = () => authorize(clientId);
-      };
-      script.onerror = () => { result.textContent = 'Google sign-in unavailable. Try See my day.'; };
-      document.head.append(script);
+        clientId = await calendarCore.load();
+        if (!clientId) {
+          result.textContent = 'Automatic checks aren’t set up on this host. You can still compare times manually.';
+          return;
+        }
+        byId('calendarCheck').classList.remove('hidden');
+        check.onclick = () => run(false);
+        byId('autoHello').onclick = () => run(true);
+      } catch { result.textContent = 'Google sign-in unavailable. Try See my day.'; }
     }, { once: true });
   }
 
-  return { init, refresh, reset, allowUntil };
+  return { init, refresh, leaveRoom, cancelAuto, allowUntil };
 })();

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Compare times · Who’s Available</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="overlap">
+    <section class="panel">
+      <p class="eyebrow">Who’s Available · Next 24 hours</p>
+      <h1>Compare times</h1>
+      <p id="intro"></p>
+      <p class="small" id="timezone"></p>
+      <details id="filters" class="setup-details">
+        <summary>Filter with Google Calendar</summary>
+        <div id="googleOptions" class="hidden">
+          <details class="setup-details">
+            <summary>Include other calendars</summary>
+            <p class="small">Your primary calendar always counts. Add work or personal calendars accessible to the same Google account. Find each ID under Settings → Integrate calendar.</p>
+            <label for="calendarIds">Other calendars that block time (comma-separated IDs)</label>
+            <input id="calendarIds" autocomplete="off" autocapitalize="none" maxlength="1800" placeholder="work@example.org">
+            <label for="chatCalendar">Who’s Available calendar ID (optional)</label>
+            <input id="chatCalendar" autocomplete="off" autocapitalize="none" maxlength="256">
+            <p class="small">With a separate chat calendar, only its events marked Busy count as invitations to chat. Conflicts on your other calendars still take priority.</p>
+          </details>
+          <button id="filterTimes" class="secondary-btn">Show only times I’m free</button>
+          <button id="resetTimes" class="link-btn">Clear filter</button>
+        </div>
+        <p id="filterStatus" role="status" class="small"></p>
+      </details>
+      <p class="small">Anyone with a link can see or forward its selected times. Links can’t be revoked. No room link, contacts or calendar IDs are included.</p>
+    </section>
+    <section class="panel overlap-actions">
+      <div class="setup-actions">
+        <button id="copyTimes" class="primary-btn" disabled>Copy selected times as a link</button>
+        <button id="clearTimes" class="link-btn">Deselect all</button>
+      </div>
+      <p id="copyStatus" role="status" class="small"></p>
+      <input aria-label="Link to copy" id="copyFallback" readonly class="hidden">
+    </section>
+    <section class="panel">
+      <h2 id="slotHeading">Choose 15-minute slots</h2>
+      <div id="slots"></div>
+    </section>
+    <a href="./" class="link-btn">Open Who’s Available</a>
+  </main>
+  <script src="calendar-core.js"></script>
+  <script src="overlap.js"></script>
+</body>
+</html>
