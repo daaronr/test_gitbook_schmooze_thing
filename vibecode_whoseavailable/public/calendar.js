@@ -24,9 +24,38 @@ const roomCalendar = (() => {
     check.disabled = byId('autoHello').disabled = false;
   }
 
+  const remember = byId('rememberCalendars');
+  const calendarKey = 'whos_available_calendar_ids';
+  const fromWindow = location.hash === '#chat-time';
+
+  function restoreCalendars() {
+    extra.value = dedicated.value = '';
+    remember.checked = false;
+    try {
+      const saved = JSON.parse(localStorage.getItem(calendarKey));
+      if (typeof saved?.extra === 'string' && typeof saved.chat === 'string') {
+        extra.value = saved.extra;
+        dedicated.value = saved.chat;
+        remember.checked = true;
+      }
+    } catch { /* Private browsing can disable storage. */ }
+  }
+
+  function saveCalendars() {
+    try {
+      if (remember.checked) localStorage.setItem(calendarKey, JSON.stringify({
+        extra: extra.value.trim(), chat: dedicated.value.trim()
+      }));
+      else localStorage.removeItem(calendarKey);
+    } catch {
+      remember.checked = false;
+      result.textContent = 'Could not update saved IDs. Check browser storage settings.';
+    }
+  }
+
   function leaveRoom() {
     reset();
-    extra.value = dedicated.value = '';
+    restoreCalendars();
   }
 
   function cancelAuto() {
@@ -41,6 +70,16 @@ const roomCalendar = (() => {
       action: 'TEMPLATE', text: 'Drop-in chat', details: 'Join the room: ' + board.link()
     });
     byId('calendarDraft').href = 'https://calendar.google.com/calendar/render?' + params;
+    const chat = dedicated.value.trim();
+    byId('chatPreset').classList.toggle('hidden', !chat);
+    const draft = byId('draftWindow');
+    if (chat) {
+      const windowParams = new URLSearchParams({
+        action: 'TEMPLATE', src: chat, text: 'Available for a chat',
+        details: 'Open this room and approve a Quick hello: ' + board.link() + '#chat-time'
+      });
+      draft.href = 'https://calendar.google.com/calendar/render?' + windowParams;
+    } else draft.removeAttribute('href');
     if (!snapshot) return;
     const { start, free } = snapshot;
     const now = Date.now();
@@ -80,6 +119,12 @@ const roomCalendar = (() => {
     let calendars;
     try { calendars = selection(extra.value, dedicated.value); }
     catch (error) { result.textContent = error.message; return; }
+    if (automatic && fromWindow && !calendars.windows) {
+      dedicated.closest('details').open = true;
+      dedicated.focus();
+      result.textContent = 'Enter your Who’s Available calendar ID to check this preset window.';
+      return;
+    }
     const offer = automatic && board.prepare();
     if (automatic && !offer) return;
     reset();
@@ -151,9 +196,15 @@ const roomCalendar = (() => {
 
   function init(callbacks) {
     board = callbacks;
+    restoreCalendars();
     refresh();
     clear.onclick = reset;
-    extra.oninput = dedicated.oninput = reset;
+    remember.onchange = saveCalendars;
+    extra.oninput = dedicated.oninput = () => {
+      reset();
+      if (remember.checked) saveCalendars();
+      refresh();
+    };
     byId('cancelAuto').onclick = cancelAuto;
     document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAuto(); });
     window.addEventListener('pagehide', reset);
@@ -165,10 +216,16 @@ const roomCalendar = (() => {
           return;
         }
         byId('calendarCheck').classList.remove('hidden');
+        if (fromWindow) {
+          byId('autoHello').closest('details').open = true;
+          if (!dedicated.value.trim()) dedicated.closest('details').open = true;
+          panel.scrollIntoView({ block: 'center' });
+        }
         check.onclick = () => run(false);
         byId('autoHello').onclick = () => run(true);
       } catch { result.textContent = 'Google sign-in unavailable. Try See my day.'; }
     }, { once: true });
+    if (fromWindow) panel.open = true;
   }
 
   return { init, refresh, leaveRoom, cancelAuto, allowUntil };

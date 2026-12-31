@@ -26,13 +26,15 @@ Open **Google Calendar** above the conversation choices. The live board only sho
 
 For regular drop-in hours, create a separate **Who’s Available** calendar in Google. Add an event marked Busy for each window when you welcome a chat. Enter its ID in the separate chat field. Only time within those events qualifies, and commitments on your other calendars take priority. Leave the field blank to use all free time.
 
+Choose **Remember these calendar IDs** to reuse the IDs on this browser across rooms. The calendar IDs stay on the device. Uncheck to forget them. Use **Set a chat window in Google Calendar** to draft a one-off or recurring Busy block. Check the target calendar, add a reminder and save. The draft includes this room’s link, so keep it private. At the reminder, follow the link and approve a Quick hello. The app checks the whole chat calendar, so a window is eligible in any room you approve. It cannot launch itself from a closed browser.
+
 **Offer a Quick hello automatically** lets you approve a single post. Add a name and contact first. Review your card details after Google authorization. The tab checks immediately and then once a minute for up to 45 minutes while visible. As soon as five minutes are open, it posts for your selected visibility, capped at 15 minutes and the end of the opening. Cancel the wait, switch tabs, disconnect, switch rooms or post manually to stop waiting. Once posted, the ordinary card timer takes over. A later calendar change won’t remove the card. Use **Stop sharing** to end it early.
 
 **Compare times with someone** opens [a separate page](public/overlap.html). Choose 15-minute slots in the next 24 hours. Optionally filter with Google first. Send the link directly. Each recipient can narrow the list and forward a new link. For a group, pass the latest link from person to person. Separate replies don't merge. Times display in each viewer's time zone. The selected slots are in the URL fragment, which the browser omits from HTTP requests. Anyone who gets a link can read or forward the times. Links are snapshots, can't be revoked and may remain in history. No room link or identity is attached.
 
 Checking and comparing times never reserve an event. **Plan a room chat** still opens an editable Google event draft with the room link. Anyone who can read that link can join.
 
-The board server receives no Google token, calendar IDs or busy lists. Google sign-in loads when you open the calendar controls on a configured host. The page keeps the token in memory during the request or automatic wait. **Clear check** discards the result and cancels the wait. Switching rooms also clears calendar IDs. Manage permissions in [Google Account connections](https://myaccount.google.com/connections).
+The board server receives no Google token, calendar IDs or busy lists. Google sign-in loads when you open the calendar controls on a configured host. The page keeps the token in memory during the request or automatic wait. **Clear check** discards the result and cancels the wait. Switching rooms clears unsaved calendar IDs. Manage permissions in [Google Account connections](https://myaccount.google.com/connections).
 
 ## Share in Slack
 
