@@ -1,11 +1,12 @@
 // Bump this version when static assets change to clear old caches
-const CACHE_VERSION = 26;
+const CACHE_VERSION = 27;
 const CACHE_NAME = `whos-available-v${CACHE_VERSION}`;
 const SCOPE_URL = new URL(self.registration.scope);
 const STATIC_ASSETS = [
   '.',
   'index.html',
   'app.js',
+  'calendar.js',
   'styles.css',
   'walkthrough.html',
   'status.html',

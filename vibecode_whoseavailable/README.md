@@ -16,6 +16,14 @@ Use it for informal team office hours, research collaborations, project check-in
 
 For example, pin one link for informal team office hours, another for a research collaboration, and another for friends. Use separate rooms for groups who should see different contact details. The app remembers your display name across rooms and keeps saved contacts separate. The first time you use this version, re-enter the contacts you want in each room.
 
+## Google Calendar
+
+Open **Google Calendar** above the conversation choices. **See my day** opens your schedule. **Plan a room chat** opens an editable Google event with the room link. Pick a time, add guests if you like, and save in Google. Anyone who can read the link can join. When the time comes, open the room and tap a conversation type to appear.
+
+If the host enabled **Check free time**, choose a Google account to check the next hour on its primary calendar. The page suggests a visibility duration. Choose it under **Adjust timing**. For five minutes the board warns you before you post or extend across a busy time or beyond the checked hour. You can override the warning. Calendar changes require a fresh check, and a new conflict won't remove a live card.
+
+The browser requests busy intervals directly from Google. It sends no event details, intervals or Google access token to the board server. **Clear check** or switching rooms discards the result. Clearing the result doesn't revoke Google's permission. Manage grants in [Google Account connections](https://myaccount.google.com/connections).
+
 ## Share in Slack
 
 Use **Invite via Slack** to invite colleagues. For an offer with an end time, post a card and choose **Tell my group → Slack**. Choose **Copy for Slack**, open Slack, pick a channel or DM, paste and review. The draft omits contacts, notes and Slack destinations. Anyone who follows the link can see the board, including the contacts on live cards. The app never posts a message on your behalf.
@@ -86,6 +94,14 @@ node scripts/smoke-test.js http://localhost:3127
 ```
 
 The check requires Node 22 or newer. It uses disposable rooms and includes a full minute of real expiry time. It creates no saved topics or recordings.
+
+## Optional Google Calendar setup for hosts
+
+The day view and event draft work without credentials. For the private check, enable Google Calendar API in a dedicated Google Cloud project, configure the OAuth audience and consent screen, and add pilot accounts as test users if using external testing. Request only [calendar.freebusy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query).
+
+Create a [Web application client](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid). Add the exact JavaScript origins you serve, such as `http://localhost`, `http://localhost:3127` for tests or `https://api.unjournal.org` for hosting. Google authorizes the entire origin, including sibling apps. Only use a trusted origin. Set `GOOGLE_CALENDAR_CLIENT_ID` to the public web client ID and restart. No client secret or redirect route is used. The [Google Identity Services popup](https://developers.google.com/identity/oauth2/web/guides/use-token-model) needs scripts from accounts.google.com and requests to www.googleapis.com.
+
+Test with a busy block starting in ten minutes. A fifteen-minute post should prompt before sharing. Cancel and check a second tab stays empty, then try five minutes and extend. Verify a denied request leaves manual posting available.
 
 ## Optional Slack setup for hosts
 

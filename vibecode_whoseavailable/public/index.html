@@ -167,6 +167,20 @@
         <a class="link-btn" href="#freeNow">See who’s free</a>
       </div>
       <div id="reachReadiness" class="reach-readiness hidden"></div>
+      <details id="calendarPanel" class="setup-details">
+        <summary>Google Calendar</summary>
+        <div class="setup-actions">
+          <a class="secondary-btn" target="_blank" rel="noopener noreferrer" href="https://calendar.google.com/calendar/u/0/r/day">See my day</a>
+          <a class="secondary-btn" id="calendarDraft" target="_blank" rel="noopener noreferrer">Plan a room chat</a>
+        </div>
+        <p class="small">The draft includes this room link. Choose a time and review who can see it in Google Calendar. Saving a draft won’t put anyone on the board.</p>
+        <div id="calendarCheck" class="hidden">
+          <p class="small">Check the next hour on your primary calendar. Only busy times are requested. The check stays in this tab and won’t post a card.</p>
+          <button type="button" class="secondary-btn" id="checkBusy" disabled>Check free time</button>
+          <button type="button" class="link-btn hidden" id="clearBusy">Clear check</button>
+        </div>
+        <p id="calendarResult" class="small" role="status"></p>
+      </details>
       <p class="tap-hint">Tap a choice to appear in this room. You can pick more than one.</p>
       <div id="quickTaps" class="quick-taps">
         <!-- Rendered by JS from config -->
@@ -347,6 +361,7 @@
   </footer>
 
   <script src="socket.io/socket.io.js"></script>
+  <script src="calendar.js"></script>
   <script src="app.js"></script>
 
   <script>

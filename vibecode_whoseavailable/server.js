@@ -85,6 +85,11 @@ app.use('/uploads', express.static(UPLOAD_DIR, {
     res.setHeader('Cache-Control', 'private, no-store');
   }
 }));
+app.get('/api/config/calendar', (_req, res) => {
+  const id = process.env.GOOGLE_CALENDAR_CLIENT_ID || '';
+  res.json({ clientId: /^[a-zA-Z0-9-]+\.apps\.googleusercontent\.com$/.test(id) ? id : '' });
+});
+
 app.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() }));
 app.get('/api/config/availability-types', (_req, res) => res.json(availabilityConfig));
 app.get('/api/config/slack', (req, res) => {

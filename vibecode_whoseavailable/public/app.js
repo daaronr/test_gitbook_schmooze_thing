@@ -537,7 +537,7 @@ function joinRoom() {
   });
 }
 
-async function goAvailable() {
+function goAvailable() {
   if (!socket.connected) return toast('Reconnecting. Wait for the live board before sharing.');
   const name = getName();
   if (!name) return;
@@ -545,6 +545,10 @@ async function goAvailable() {
   updateRoomLabel();
   const kinds = Array.from(selectedKinds);
   const minutes = getSelectedMinutes();
+  if (!roomCalendar.allowUntil(Date.now() + minutes * 60000)) {
+    if (!myAvailableUntil) clearSelections();
+    return;
+  }
   const payload = getAvailabilityPayload(kinds, minutes);
 
   socket.emit('join', {
@@ -558,10 +562,12 @@ async function goAvailable() {
   $('#statusBanner').scrollIntoView({ block: 'nearest' });
   saveLocal();
   toast('You\'re available!');
+  return true;
 }
 
 function extendAvailability() {
   if (!socket.connected) return toast('Reconnect before extending availability.');
+  if (!roomCalendar.allowUntil(myAvailableUntil + 10 * 60000)) return;
   socket.emit('extend', { minutes: 10 });
   if (myAvailableUntil) {
     myAvailableUntil += 10 * 60 * 1000;
@@ -1633,6 +1639,7 @@ function withProtocol(value) {
 function updateRoomLabel() {
   const manifestHref = `manifest.json?r=${encodeURIComponent(getRoom())}`;
   if ($('#appManifest')?.getAttribute('href') !== manifestHref) $('#appManifest')?.setAttribute('href', manifestHref);
+  roomCalendar.refresh();
   if ($('#timingSummary')) $('#timingSummary').textContent = `Adjust timing: visible ${getSelectedMinutes()} min · chat ${getSelectedCallLength()} min · ${getAudienceLabel()}`;
   const el = $('#roomLabel');
   if (el) el.textContent = getRoom();
@@ -1758,6 +1765,7 @@ function changeCardVisibility() {
 
 function switchRoom() {
   if (getRoom() === activeRoom) return;
+  roomCalendar.reset();
   loadRoomContacts(getRoom());
   renderContactMethodsUI();
   if (mediaRecorder?.state === 'recording') stopRecording();
@@ -2014,14 +2022,11 @@ function bind() {
   // Duration pills
   $$('.dur-pill').forEach(btn => {
     btn.addEventListener('click', () => {
-      $$('.dur-pill').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      const previous = getSelectedMinutes();
+      setDuration(Number(btn.dataset.min));
+      if (myAvailableUntil && !goAvailable()) setDuration(previous);
       saveLocal();
       updateRoomLabel();
-      // If already available, update duration
-      if (myAvailableUntil) {
-        goAvailable();
-      }
     });
   });
 
@@ -2167,6 +2172,7 @@ function bind() {
 async function init() {
   loadLocal();
   fromQS();
+  roomCalendar.init(apiUrl('/api/config/calendar'), roomInviteUrl, getSelectedMinutes);
   const workspaceReady = loadSlackDestination();
   updateAgentPrompt();
   registerAgentTool();
